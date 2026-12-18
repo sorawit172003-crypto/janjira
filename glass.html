@@ -1,0 +1,2495 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D Digital Twin: สายการผลิตขวดแก้ว (Glass Bottle Manufacturing Line)</title>
+    <!-- โหลด Tailwind CSS สำหรับจัดวาง Layout แบบ SCADA / Industrial MES Workstation -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- โหลดฟอนต์ภาษาไทย Sarabun และตัวเลข Monospace JetBrains Mono / Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Sarabun:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <!-- โหลด Three.js r128 และ OrbitControls -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <!-- โหลด Chart.js 4.4.1 สำหรับกราฟวิเคราะห์แบบ Interactive -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+
+    <style>
+        /* =====================================================================
+           ระบบตัวแปรธีมสี สว่าง (Light Industrial) และ มืด (Dark Night-Shift)
+           ===================================================================== */
+        :root {
+            --bg-app: #f1f5f9;
+            --bg-surface: #ffffff;
+            --bg-surface-alt: #f8fafc;
+            --bg-hud: rgba(255, 255, 255, 0.94);
+            --border-color: #cbd5e1;
+            --border-subtle: #e2e8f0;
+            --text-primary: #0f172a;
+            --text-secondary: #475569;
+            --text-muted: #64748b;
+            --btn-sec-bg: #f1f5f9;
+            --btn-sec-hover: #e2e8f0;
+            --btn-sec-text: #1e293b;
+            --accent-teal: #0d9488;
+            --accent-amber: #d97706;
+        }
+
+        body.dark {
+            --bg-app: #090d16;
+            --bg-surface: #0f172a;
+            --bg-surface-alt: #1e293b;
+            --bg-hud: rgba(15, 23, 42, 0.92);
+            --border-color: #334155;
+            --border-subtle: #1e293b;
+            --text-primary: #f8fafc;
+            --text-secondary: #cbd5e1;
+            --text-muted: #94a3b8;
+            --btn-sec-bg: #1e293b;
+            --btn-sec-hover: #334155;
+            --btn-sec-text: #f1f5f9;
+            --accent-teal: #14b8a6;
+            --accent-amber: #f59e0b;
+        }
+
+        * { box-sizing: border-box; }
+
+        body {
+            font-family: 'Sarabun', 'Inter', sans-serif;
+            margin: 0;
+            overflow: hidden;
+            background-color: var(--bg-app);
+            color: var(--text-primary);
+            user-select: none;
+            transition: background-color 0.25s ease, color 0.25s ease;
+        }
+
+        .font-mono-num { font-family: 'JetBrains Mono', monospace; }
+
+        /* Scrollbar ขนาดบางสะอาดตา */
+        ::-webkit-scrollbar { width: 5px; height: 5px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #94a3b8; border-radius: 999px; }
+        ::-webkit-scrollbar-thumb:hover { background: #64748b; }
+
+        /* คลาส Helper สำหรับธีม */
+        .mes-surface {
+            background-color: var(--bg-surface);
+            border-color: var(--border-color);
+            color: var(--text-primary);
+        }
+        .mes-subsurface {
+            background-color: var(--bg-surface-alt);
+            border-color: var(--border-subtle);
+            color: var(--text-primary);
+        }
+        .mes-hud {
+            background-color: var(--bg-hud);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            border-color: var(--border-color);
+            color: var(--text-primary);
+        }
+        .mes-text-main { color: var(--text-primary); }
+        .mes-text-sub { color: var(--text-secondary); }
+        .mes-text-muted { color: var(--text-muted); }
+        .mes-border { border-color: var(--border-color); }
+        .mes-btn-sec {
+            background-color: var(--btn-sec-bg);
+            color: var(--btn-sec-text);
+            border-color: var(--border-color);
+        }
+        .mes-btn-sec:hover { background-color: var(--btn-sec-hover); }
+
+        /* ป้ายชื่อสถานีลอยในฉาก 3D — บังคับพื้นเข้มตัวหนังสือขาวคมชัด 100% ทั้งโหมดสว่างและมืด */
+        .station-label {
+            position: absolute;
+            transform: translate(-50%, -100%);
+            pointer-events: none;
+            transition: opacity 0.15s;
+            z-index: 15;
+            background: rgba(15, 23, 42, 0.92) !important;
+            color: #ffffff !important;
+            border: 1px solid rgba(45, 212, 191, 0.55) !important;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+        }
+        .zone-label {
+            position: absolute;
+            transform: translate(-50%, -100%);
+            pointer-events: none;
+            transition: opacity 0.15s;
+            z-index: 14;
+            background: rgba(13, 148, 136, 0.94) !important;
+            color: #ffffff !important;
+            border: 1px solid rgba(255, 255, 255, 0.4) !important;
+        }
+
+        .kpi-card-btn {
+            cursor: pointer;
+            transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+        }
+        .kpi-card-btn:hover {
+            transform: translateY(-2px);
+            border-color: #0d9488;
+            box-shadow: 0 8px 18px -4px rgba(13, 148, 136, 0.22);
+        }
+
+        input[type=range] { accent-color: #0d9488; }
+    </style>
+</head>
+<body class="w-screen h-screen flex flex-col overflow-hidden">
+
+    <!-- กล่องแจ้งเตือน Toast -->
+    <div id="toast-box" class="fixed top-16 left-1/2 -translate-x-1/2 z-[70] pointer-events-none opacity-0 transition-opacity duration-300">
+        <div id="toast-msg" class="bg-slate-900 text-white px-4 py-2 rounded-xl text-xs font-bold shadow-xl border border-teal-500/50"></div>
+    </div>
+
+    <!-- ========================================================================
+         1. TOP COMMAND RIBBON (แถบควบคุมหลักเต็มความกว้างสไตล์ SCADA / MES)
+         ======================================================================== -->
+    <header class="w-full h-14 mes-surface border-b px-3 flex items-center justify-between gap-2 shrink-0 z-30">
+        <!-- โลโก้โรงงานผลิตขวดแก้ว -->
+        <div class="flex items-center gap-2.5 shrink-0">
+            <div class="w-9 h-9 rounded-lg bg-gradient-to-br from-teal-600 via-emerald-600 to-amber-500 text-white flex items-center justify-center shadow-sm">
+                <!-- ไอคอนขวดแก้ว SVG -->
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M9 3h6M10 3v4.5L7.5 11v9a1 1 0 001 1h7a1 1 0 001-1v-9L14 7.5V3" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+            </div>
+            <div>
+                <div class="flex items-center gap-1.5">
+                    <h1 class="text-sm md:text-base font-bold mes-text-main leading-none">3D Digital Twin: สายการผลิตขวดแก้ว</h1>
+                    <span class="hidden xl:inline-block text-[10px] font-bold px-1.5 py-0.5 rounded bg-teal-500/15 text-teal-600 dark:text-teal-400 border border-teal-500/30">LINEAR I-LINE 20m×42m</span>
+                </div>
+                <p class="text-[11px] mes-text-muted mt-0.5">Glass Bottle Manufacturing MES | หลอม → อบลดความเครียด → เคลือบผิว → ตรวจ QC → บรรจุ</p>
+            </div>
+        </div>
+
+        <!-- นาฬิกาจำลอง & Takt Time & สถานะ -->
+        <div class="hidden lg:flex items-center gap-3 mes-subsurface border rounded-xl px-3 py-1">
+            <div>
+                <span class="text-[10px] mes-text-muted block leading-none">เวลาจำลองโรงงาน</span>
+                <span id="sim-clock" class="text-xs font-bold font-mono-num text-teal-600 dark:text-teal-400">วันที่ 1 | กะ 1/1 | 00:00</span>
+            </div>
+            <div class="h-6 w-[1px] bg-slate-300 dark:bg-slate-700"></div>
+            <div>
+                <span class="text-[10px] mes-text-muted block leading-none">Takt Time เป้าหมาย</span>
+                <span id="header-takt" class="text-xs font-bold font-mono-num mes-text-main">28.8 วิ/ขวด</span>
+            </div>
+            <div class="h-6 w-[1px] bg-slate-300 dark:bg-slate-700"></div>
+            <div>
+                <span class="text-[10px] mes-text-muted block leading-none">สถานะสายการผลิต</span>
+                <span id="sim-status-badge" class="inline-flex items-center px-2 py-0.2 rounded text-[11px] font-bold bg-amber-500/20 text-amber-700 dark:text-amber-300">พร้อมเดินเครื่อง</span>
+            </div>
+        </div>
+
+        <!-- ชุดปุ่มควบคุม Playback, ความเร็ว, สลับธีม และเปิด Modal -->
+        <div class="flex items-center gap-1.5 shrink-0">
+            <button id="btn-theme" onclick="toggleTheme()" class="px-2.5 py-1.5 rounded-lg mes-btn-sec border text-xs font-bold transition cursor-pointer">
+                🌙 โหมดมืด
+            </button>
+
+            <div class="h-5 w-[1px] bg-slate-300 dark:bg-slate-700 hidden sm:block"></div>
+
+            <button onclick="startSim()" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition cursor-pointer">
+                ▶ เริ่มเดินเครื่อง
+            </button>
+            <button onclick="pauseSim()" class="px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold shadow-sm transition cursor-pointer">
+                ⏸ หยุด
+            </button>
+            <button onclick="resetSim()" class="px-2.5 py-1.5 rounded-lg bg-slate-600 hover:bg-slate-700 text-white text-xs font-bold shadow-sm transition cursor-pointer">
+                ↺ รีเซ็ต
+            </button>
+
+            <!-- ปุ่มความเร็ว 1x - 10x -->
+            <div class="hidden md:flex items-center mes-subsurface border rounded-lg p-0.5">
+                <button onclick="setSpeed(1)" id="spd-1" class="spd-btn px-2 py-1 rounded text-xs font-bold bg-teal-600 text-white cursor-pointer">1x</button>
+                <button onclick="setSpeed(2)" id="spd-2" class="spd-btn px-2 py-1 rounded text-xs font-semibold mes-text-sub cursor-pointer">2x</button>
+                <button onclick="setSpeed(5)" id="spd-5" class="spd-btn px-2 py-1 rounded text-xs font-semibold mes-text-sub cursor-pointer">5x</button>
+                <button onclick="setSpeed(10)" id="spd-10" class="spd-btn px-2 py-1 rounded text-xs font-semibold mes-text-sub cursor-pointer">10x</button>
+            </div>
+
+            <button onclick="openChartModal('all')" class="px-2.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold shadow-sm transition cursor-pointer">
+                📈 ศูนย์กราฟวิเคราะห์
+            </button>
+            <button onclick="openSummaryModal()" class="px-2.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-sm transition cursor-pointer">
+                📋 สรุปผล & โจทย์ IE
+            </button>
+        </div>
+    </header>
+
+    <!-- ========================================================================
+         2. MAIN WORKSPACE (แบ่งซ้ายเป็นแผงควบคุม Docked, ขวาเป็นพื้นที่โรงงาน 3D + HUD)
+         ======================================================================== -->
+    <div class="flex-1 flex overflow-hidden relative">
+
+        <!-- แผงควบคุมพารามิเตอร์ด้านซ้าย (Docked Left Sidebar กว้าง 300px) -->
+        <aside id="left-sidebar" class="w-[300px] max-w-[85vw] mes-surface border-r flex flex-col shrink-0 z-20 transition-all duration-200">
+            <div class="px-3 py-2 mes-subsurface border-b flex items-center justify-between">
+                <span class="text-xs font-bold mes-text-main">⚙️ ตั้งค่าสายการผลิต & Line Balancing</span>
+                <button onclick="toggleLeftSidebar()" class="text-[11px] mes-btn-sec border px-2 py-0.5 rounded font-semibold cursor-pointer">พับเก็บ</button>
+            </div>
+
+            <div class="p-3 overflow-y-auto space-y-3 flex-1 text-xs">
+                <!-- ส่วนที่ 1: จำนวนเครื่องจักรแต่ละสถานี (1–4 เครื่อง) -->
+                <div>
+                    <div class="flex items-center justify-between mb-1.5">
+                        <span class="font-bold mes-text-main">1. จัดสรรเครื่องจักรรายสถานี (ST-01–05)</span>
+                        <span class="text-[10px] text-teal-600 dark:text-teal-400 font-bold">1–4 เครื่อง</span>
+                    </div>
+                    <div id="station-controls-list" class="space-y-1.5">
+                        <!-- สร้างอัตโนมัติด้วย JS -->
+                    </div>
+                </div>
+
+                <hr class="mes-border">
+
+                <!-- ส่วนที่ 2: พารามิเตอร์วางแผนการผลิต -->
+                <div class="space-y-2">
+                    <span class="font-bold mes-text-main block">2. พารามิเตอร์วางแผนการผลิต (IE Plan)</span>
+
+                    <!-- ความต้องการต่อวัน -->
+                    <div class="mes-subsurface p-2 rounded-xl border">
+                        <div class="flex justify-between mb-1">
+                            <label class="font-semibold mes-text-sub">ความต้องการต่อวัน (Demand)</label>
+                            <span id="val-demand" class="font-bold font-mono-num text-teal-600 dark:text-teal-400">1,000 ขวด/วัน</span>
+                        </div>
+                        <input type="range" id="input-demand" min="400" max="2400" step="50" value="1000" class="w-full h-1.5 bg-slate-300 dark:bg-slate-700 rounded-lg cursor-pointer" oninput="updateParam('demand', this.value)">
+                    </div>
+
+                    <!-- ขนาด Lot การผลิต -->
+                    <div class="mes-subsurface p-2 rounded-xl border">
+                        <div class="flex justify-between mb-1">
+                            <label class="font-semibold mes-text-sub">ขนาด Lot การผลิต (Lot Size)</label>
+                            <span id="val-lot" class="font-bold font-mono-num text-teal-600 dark:text-teal-400">50 ขวด/Lot</span>
+                        </div>
+                        <input type="range" id="input-lot" min="10" max="200" step="10" value="50" class="w-full h-1.5 bg-slate-300 dark:bg-slate-700 rounded-lg cursor-pointer" oninput="updateParam('lotSize', this.value)">
+                        <p class="text-[10px] mes-text-muted mt-0.5">*เปลี่ยน Lot จะเกิด Setup (ST-02: 5น., ST-03: 3น.)</p>
+                    </div>
+
+                    <!-- จำนวนกะทำงานต่อวัน -->
+                    <div class="mes-subsurface p-2 rounded-xl border">
+                        <div class="flex justify-between items-center mb-1">
+                            <label class="font-semibold mes-text-sub">จำนวนกะทำงาน (กะละ 8 ชม.)</label>
+                            <span id="val-shifts" class="font-bold text-teal-600 dark:text-teal-400">1 กะ (8 ชม.)</span>
+                        </div>
+                        <div class="grid grid-cols-3 gap-1">
+                            <button onclick="setShifts(1)" id="shift-btn-1" class="shift-btn py-1 rounded-lg bg-teal-600 text-white font-bold cursor-pointer">1 กะ</button>
+                            <button onclick="setShifts(2)" id="shift-btn-2" class="shift-btn py-1 rounded-lg mes-btn-sec border font-semibold cursor-pointer">2 กะ</button>
+                            <button onclick="setShifts(3)" id="shift-btn-3" class="shift-btn py-1 rounded-lg mes-btn-sec border font-semibold cursor-pointer">3 กะ</button>
+                        </div>
+                    </div>
+
+                    <!-- ความจุ Buffer ระหว่างสถานี -->
+                    <div class="mes-subsurface p-2 rounded-xl border">
+                        <div class="flex justify-between mb-1">
+                            <label class="font-semibold mes-text-sub">ความจุ Buffer ระหว่างสถานี</label>
+                            <span id="val-buffer" class="font-bold font-mono-num text-teal-600 dark:text-teal-400">15 ขวด</span>
+                        </div>
+                        <input type="range" id="input-buffer" min="4" max="24" step="1" value="15" class="w-full h-1.5 bg-slate-300 dark:bg-slate-700 rounded-lg cursor-pointer" oninput="updateParam('bufferCap', this.value)">
+                    </div>
+
+                    <!-- ตัวคูณอัตราการเสียของเครื่องจักร -->
+                    <div class="mes-subsurface p-2 rounded-xl border">
+                        <div class="flex justify-between mb-1">
+                            <label class="font-semibold mes-text-sub">ตัวคูณอัตราเครื่องเสีย (Failure)</label>
+                            <span id="val-failure" class="font-bold font-mono-num text-rose-500">1.0x (ปกติ)</span>
+                        </div>
+                        <input type="range" id="input-failure" min="0.0" max="3.0" step="0.5" value="1.0" class="w-full h-1.5 bg-slate-300 dark:bg-slate-700 rounded-lg cursor-pointer" oninput="updateParam('failureMult', this.value)">
+                    </div>
+                </div>
+
+                <hr class="mes-border">
+
+                <!-- ส่วนที่ 3: จำลองเหตุการณ์สุ่ม / วิกฤต -->
+                <div class="space-y-1.5">
+                    <span class="font-bold mes-text-main block">3. จำลองเหตุการณ์วิกฤต (Scenario)</span>
+                    <button onclick="triggerRandomBreakdown()" class="w-full p-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-600 dark:text-rose-400 font-bold text-left flex items-center justify-between transition cursor-pointer">
+                        <span>⚡ สุ่มเครื่องเสียทันที</span>
+                        <span class="text-[10px] opacity-80">+5 นาที</span>
+                    </button>
+                    <button onclick="triggerMaterialShortage()" class="w-full p-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-700 dark:text-amber-300 font-bold text-left flex items-center justify-between transition cursor-pointer">
+                        <span>📦 วัตถุดิบทรายแก้วขาดช่วง</span>
+                        <span class="text-[10px] opacity-80">+10 นาที</span>
+                    </button>
+                    <button onclick="repairAllMachines()" class="w-full p-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-700 dark:text-emerald-300 font-bold text-center transition cursor-pointer">
+                        🔧 ซ่อมบำรุงทั้งหมด (Repair All)
+                    </button>
+                </div>
+            </div>
+        </aside>
+
+        <!-- ปุ่มลอยเปิดแถบซ้ายเมื่อถูกพับเก็บ -->
+        <button id="btn-open-left" onclick="toggleLeftSidebar()" class="hidden fixed top-16 left-3 z-20 px-3 py-1.5 rounded-xl mes-hud border text-xs font-bold shadow-lg cursor-pointer">
+            ⚙️ เปิดแผงตั้งค่า
+        </button>
+
+        <!-- พื้นที่หลักด้านขวา: 3D Viewport + Top KPI HUD Strip + Bottom Telemetry Drawer -->
+        <main class="flex-1 min-h-0 flex flex-col relative overflow-hidden">
+
+            <!-- 3D Canvas Container -->
+            <div id="canvas-container" class="flex-1 min-h-0 w-full relative overflow-hidden"></div>
+
+            <!-- เลเยอร์ป้ายชื่อสถานี 3D -->
+            <div id="labels-container" class="fixed inset-0 pointer-events-none overflow-hidden"></div>
+
+            <!-- ================================================================
+                 TOP FLOATING KPI HUD STRIP (แถบ KPI แนวนอน 5 การ์ดด้านบนของฉาก 3D)
+                 ================================================================ -->
+            <div class="absolute top-2.5 left-2.5 right-2.5 z-10 grid grid-cols-2 md:grid-cols-5 gap-2 pointer-events-auto">
+                <!-- การ์ดที่ 1: ตำแหน่งคอขวด & LBE -->
+                <div id="kpi-card-bn" onclick="openChartModal('balance')" title="คลิกดูกราฟสมดุลสายการผลิต" class="kpi-card-btn mes-hud border rounded-xl p-2 shadow-sm col-span-2 md:col-span-1">
+                    <div class="flex items-center justify-between">
+                        <span id="bn-badge-title" class="text-[10px] font-bold uppercase text-rose-500">🔥 ตำแหน่งคอขวด</span>
+                        <span class="text-[9px] text-teal-600 dark:text-teal-400 font-bold">กราฟสมดุล ↗</span>
+                    </div>
+                    <div id="kpi-bottleneck" class="text-xs font-bold mes-text-main truncate mt-0.5">ST-02: อบลดความเครียด</div>
+                    <div id="kpi-bottleneck-sub" class="text-[10px] mes-text-muted font-mono-num">Eff.CT: 29.0s | LBE: 78.6%</div>
+                </div>
+
+                <!-- การ์ดที่ 2: ผลผลิตขวดดีสะสม & ของเสีย -->
+                <div onclick="openChartModal('output')" title="คลิกดูกราฟผลผลิต vs เป้าหมาย" class="kpi-card-btn mes-hud border rounded-xl p-2 shadow-sm">
+                    <span class="text-[10px] mes-text-muted font-semibold block">ผลผลิตขวดดี / เป้าหมาย</span>
+                    <div class="flex items-baseline gap-1 mt-0.5">
+                        <span id="kpi-output" class="text-base font-bold font-mono-num text-teal-600 dark:text-teal-400">0</span>
+                        <span id="kpi-target-display" class="text-[11px] mes-text-muted">/ 1,000 ขวด</span>
+                    </div>
+                    <span id="kpi-scrap" class="text-[10px] text-rose-500 font-semibold block">ขวดเสีย (Cullet): 0 ขวด</span>
+                </div>
+
+                <!-- การ์ดที่ 3: อัตราผลผลิต Throughput -->
+                <div onclick="openChartModal('output')" title="คลิกดูกราฟอัตราผลผลิต" class="kpi-card-btn mes-hud border rounded-xl p-2 shadow-sm">
+                    <span class="text-[10px] mes-text-muted font-semibold block">อัตราผลผลิต (Throughput)</span>
+                    <div class="flex items-baseline gap-1 mt-0.5">
+                        <span id="kpi-throughput" class="text-base font-bold font-mono-num text-emerald-600 dark:text-emerald-400">0.0</span>
+                        <span class="text-[11px] mes-text-muted">ขวด/ชม.</span>
+                    </div>
+                    <span id="kpi-req-rate" class="text-[10px] mes-text-muted block">เป้าขั้นต่ำ: 125.0 ขวด/ชม.</span>
+                </div>
+
+                <!-- การ์ดที่ 4: งานระหว่างทำ Total WIP -->
+                <div onclick="openChartModal('wip')" title="คลิกดูกราฟแนวโน้ม WIP" class="kpi-card-btn mes-hud border rounded-xl p-2 shadow-sm">
+                    <span class="text-[10px] mes-text-muted font-semibold block">งานระหว่างทำ (Total WIP)</span>
+                    <div class="flex items-baseline gap-1 mt-0.5">
+                        <span id="kpi-wip" class="text-base font-bold font-mono-num text-amber-600 dark:text-amber-400">0</span>
+                        <span class="text-[11px] mes-text-muted">ขวดในสาย</span>
+                    </div>
+                    <span class="text-[10px] text-teal-600 dark:text-teal-400 font-semibold block">ดูแนวโน้ม WIP & OEE ↗</span>
+                </div>
+
+                <!-- การ์ดที่ 5: ค่าประสิทธิผลรวม OEE -->
+                <div onclick="openChartModal('wip')" title="คลิกดูกราฟแนวโน้ม OEE" class="kpi-card-btn mes-hud border rounded-xl p-2 shadow-sm">
+                    <span class="text-[10px] mes-text-muted font-semibold block">ประสิทธิผลโดยรวม (OEE)</span>
+                    <div class="flex items-baseline gap-1 mt-0.5">
+                        <span id="kpi-oee" class="text-base font-bold font-mono-num text-indigo-600 dark:text-indigo-400">0.0%</span>
+                    </div>
+                    <span id="kpi-oee-sub" class="text-[10px] mes-text-muted font-mono-num block">A:100% P:0% Q:100%</span>
+                </div>
+            </div>
+
+            <!-- ================================================================
+                 BOTTOM COLLAPSIBLE TELEMETRY DRAWER (ลิ้นชักข้อมูล 3 คอลัมน์ด้านล่าง)
+                 ================================================================ -->
+            <section id="bottom-drawer" class="w-full mes-surface border-t z-30 relative shrink-0">
+                <!-- แถบหัวลิ้นชัก + มุมมองกล้อง + สถานะไฟ Andon -->
+                <div class="px-3 py-1.5 mes-subsurface border-b flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    <div class="flex items-center gap-2">
+                        <button type="button" onclick="toggleBottomDrawer()" id="btn-toggle-drawer" class="px-2.5 py-0.5 rounded mes-btn-sec border font-bold cursor-pointer">
+                            ▼ พับลิ้นชักข้อมูล
+                        </button>
+                        <span class="font-bold mes-text-main hidden sm:inline">📊 มอนิเตอร์เรียลไทม์ & การควบคุมมุมกล้อง</span>
+                    </div>
+
+                    <!-- ปุ่มมุมมองกล้อง 5 มุมมอง -->
+                    <div class="flex flex-wrap items-center gap-1">
+                        <span class="mes-text-muted font-bold mr-1 hidden md:inline">มุมกล้อง:</span>
+                        <button onclick="setCameraView('overview')" class="px-2 py-0.5 rounded bg-teal-600 text-white font-bold cursor-pointer">มุมมองทั้งหมด</button>
+                        <button onclick="setCameraView('top')" class="px-2 py-0.5 rounded mes-btn-sec border font-semibold cursor-pointer">มุมสูง Top</button>
+                        <button onclick="setCameraView('furnace')" class="px-2 py-0.5 rounded mes-btn-sec border font-semibold cursor-pointer">เตาหลอม & เป่าขวด</button>
+                        <button onclick="setCameraView('qc')" class="px-2 py-0.5 rounded mes-btn-sec border font-semibold cursor-pointer">อุโมงค์อบ & QC</button>
+                        <button onclick="setCameraView('agv')" class="px-2 py-0.5 rounded mes-btn-sec border font-semibold cursor-pointer">โซนบรรจุ & AGV</button>
+                    </div>
+
+                    <!-- สัญลักษณ์สีไฟ Andon -->
+                    <div class="hidden xl:flex items-center gap-2.5 font-semibold mes-text-sub">
+                        <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block"></span>ทำงาน</span>
+                        <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-amber-400 inline-block"></span>รอ/Setup</span>
+                        <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-rose-500 inline-block"></span>เสีย</span>
+                    </div>
+                </div>
+
+                <!-- เนื้อหา 3 คอลัมน์ในลิ้นชักด้านล่าง -->
+                <div id="drawer-content" style="display: grid;" class="grid-cols-1 lg:grid-cols-3 gap-3 p-2.5 h-44 overflow-y-auto">
+                    <!-- คอลัมน์ซ้าย: กราฟเส้นย่อ Output vs Target -->
+                    <div onclick="openChartModal('output')" class="kpi-card-btn mes-subsurface border rounded-xl p-2 flex flex-col justify-between">
+                        <div class="flex items-center justify-between">
+                            <span class="text-[11px] font-bold mes-text-main">กราฟผลผลิตสะสม vs เป้าหมาย</span>
+                            <span class="text-[10px] text-teal-600 dark:text-teal-400 font-bold">🔍 ขยายกราฟ</span>
+                        </div>
+                        <canvas id="mini-output-chart" class="w-full h-28 block"></canvas>
+                    </div>
+
+                    <!-- คอลัมน์กลาง: อัตราการใช้งานเครื่องจักรรายสถานี (%) -->
+                    <div onclick="openChartModal('util')" class="kpi-card-btn mes-subsurface border rounded-xl p-2 flex flex-col justify-between">
+                        <div class="flex items-center justify-between mb-1">
+                            <span class="text-[11px] font-bold mes-text-main">อัตราการใช้งานเครื่องจักร (Utilization %)</span>
+                            <span class="text-[10px] text-teal-600 dark:text-teal-400 font-bold">🔍 กราฟแท่ง</span>
+                        </div>
+                        <div id="utilization-bars" class="space-y-1.5 overflow-y-auto pr-1">
+                            <!-- เติมด้วย JS -->
+                        </div>
+                    </div>
+
+                    <!-- คอลัมน์ขวา: บันทึกเหตุการณ์โรงงานสด (Live Event Log) -->
+                    <div class="bg-slate-900 text-slate-200 border border-slate-700 rounded-xl p-2 flex flex-col">
+                        <div class="flex items-center justify-between mb-1">
+                            <span class="text-[10px] font-bold uppercase tracking-wider text-teal-400">📟 บันทึกเหตุการณ์โรงงาน (MES Event Log)</span>
+                            <span class="text-[10px] text-slate-400 font-mono-num">LIVE</span>
+                        </div>
+                        <div id="event-log" class="flex-1 overflow-y-auto space-y-0.5 text-[10px] font-mono-num">
+                            <div class="text-emerald-400">[00:00] เริ่มต้นระบบ Digital Twin สายการผลิตขวดแก้วแบบเส้นตรง</div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <!-- ========================================================================
+         3. MODAL ศูนย์กราฟวิเคราะห์เชิงลึก (Interactive Chart.js 4 กราฟ + PNG)
+         ======================================================================== -->
+    <div id="chart-modal" class="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm hidden items-center justify-center p-3">
+        <div class="mes-surface rounded-2xl max-w-5xl w-full max-h-[92vh] flex flex-col shadow-2xl border overflow-hidden">
+            <div class="px-5 py-3 mes-subsurface border-b flex flex-wrap items-center justify-between gap-2 shrink-0">
+                <div>
+                    <h3 class="text-base md:text-lg font-bold mes-text-main flex items-center gap-2">
+                        <span>📈 ศูนย์กราฟวิเคราะห์สายการผลิตขวดแก้ว (Interactive IE Analytics)</span>
+                        <span id="chart-live-dot" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-500">● อัปเดตสด</span>
+                    </h3>
+                    <p class="text-xs mes-text-muted">ชี้เมาส์บนกราฟเพื่อดูข้อมูลรายจุด และกดปุ่ม 💾 PNG เพื่อดาวน์โหลดภาพประกอบรายงาน</p>
+                </div>
+                <button onclick="closeChartModal()" class="w-8 h-8 rounded-full mes-btn-sec border font-bold cursor-pointer">✕</button>
+            </div>
+
+            <!-- แถบเลือกแท็บกราฟ -->
+            <div class="px-5 py-2 border-b mes-border flex flex-wrap items-center justify-between gap-2 shrink-0">
+                <div class="flex flex-wrap items-center gap-1.5 text-xs">
+                    <button onclick="switchChartTab('all')" id="ctab-all" class="ctab-btn px-3 py-1 rounded-lg font-bold bg-teal-600 text-white cursor-pointer">ภาพรวม 4 กราฟ</button>
+                    <button onclick="switchChartTab('output')" id="ctab-output" class="ctab-btn px-3 py-1 rounded-lg font-semibold mes-btn-sec border cursor-pointer">1. ผลผลิต vs เป้าหมาย</button>
+                    <button onclick="switchChartTab('balance')" id="ctab-balance" class="ctab-btn px-3 py-1 rounded-lg font-semibold mes-btn-sec border cursor-pointer">2. สมดุลสายการผลิต (Takt)</button>
+                    <button onclick="switchChartTab('util')" id="ctab-util" class="ctab-btn px-3 py-1 rounded-lg font-semibold mes-btn-sec border cursor-pointer">3. Utilization รายสถานี</button>
+                    <button onclick="switchChartTab('wip')" id="ctab-wip" class="ctab-btn px-3 py-1 rounded-lg font-semibold mes-btn-sec border cursor-pointer">4. แนวโน้ม WIP & OEE</button>
+                </div>
+                <div class="flex items-center gap-2 text-[11px] font-bold mes-subsurface px-3 py-1 rounded-lg border font-mono-num">
+                    <span>เวลา: <strong id="cm-time" class="text-teal-500">00:00</strong></span>
+                    <span class="opacity-30">|</span>
+                    <span>OEE: <strong id="cm-oee" class="text-indigo-500">0.0%</strong></span>
+                    <span class="opacity-30">|</span>
+                    <span>LBE: <strong id="cm-lbe" class="text-emerald-500">0.0%</strong></span>
+                </div>
+            </div>
+
+            <!-- ตารางกราฟ 4 ตัว -->
+            <div class="p-4 overflow-y-auto flex-1">
+                <div id="charts-grid" class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    <div id="card-chart-output" class="mes-subsurface rounded-xl border p-3 flex flex-col">
+                        <div class="flex items-center justify-between mb-1.5">
+                            <div>
+                                <h4 class="text-xs font-bold mes-text-main">1. ผลผลิตขวดดีสะสม vs เป้าหมาย & ขวดเสีย (Cullet)</h4>
+                                <p class="text-[10px] mes-text-muted">เปรียบเทียบยอดผลิตจริงกับเส้นเป้าหมายลูกค้าตามเวลา</p>
+                            </div>
+                            <button onclick="downloadChartPNG('output', 'output_vs_target')" class="px-2 py-1 rounded mes-btn-sec border text-[10px] font-bold cursor-pointer">💾 PNG</button>
+                        </div>
+                        <div class="chart-wrap relative w-full h-56"><canvas id="modal-chart-output"></canvas></div>
+                    </div>
+
+                    <div id="card-chart-balance" class="mes-subsurface rounded-xl border p-3 flex flex-col">
+                        <div class="flex items-center justify-between mb-1.5">
+                            <div>
+                                <h4 class="text-xs font-bold mes-text-main">2. สมดุลสายการผลิต (Eff. Cycle Time vs Takt Time)</h4>
+                                <p class="text-[10px] mes-text-muted">สถานีที่สูงเกินเส้นประสีแดง (Takt Time) คือคอขวดที่ผลิตไม่ทัน</p>
+                            </div>
+                            <button onclick="downloadChartPNG('balance', 'line_balancing')" class="px-2 py-1 rounded mes-btn-sec border text-[10px] font-bold cursor-pointer">💾 PNG</button>
+                        </div>
+                        <div class="chart-wrap relative w-full h-56"><canvas id="modal-chart-balance"></canvas></div>
+                    </div>
+
+                    <div id="card-chart-util" class="mes-subsurface rounded-xl border p-3 flex flex-col">
+                        <div class="flex items-center justify-between mb-1.5">
+                            <div>
+                                <h4 class="text-xs font-bold mes-text-main">3. อัตราการใช้งานเครื่องจักรรายสถานี (Utilization %)</h4>
+                                <p class="text-[10px] mes-text-muted">สัดส่วนเวลาเดินเครื่องจริงของแต่ละสถานี (สีแดง = คอขวด)</p>
+                            </div>
+                            <button onclick="downloadChartPNG('util', 'station_utilization')" class="px-2 py-1 rounded mes-btn-sec border text-[10px] font-bold cursor-pointer">💾 PNG</button>
+                        </div>
+                        <div class="chart-wrap relative w-full h-56"><canvas id="modal-chart-util"></canvas></div>
+                    </div>
+
+                    <div id="card-chart-wip" class="mes-subsurface rounded-xl border p-3 flex flex-col">
+                        <div class="flex items-center justify-between mb-1.5">
+                            <div>
+                                <h4 class="text-xs font-bold mes-text-main">4. แนวโน้มงานระหว่างทำ (WIP) & ค่าประสิทธิผลรวม (OEE %)</h4>
+                                <p class="text-[10px] mes-text-muted">แกนซ้าย = จำนวนขวดค้าง (ขวด) | แกนขวา = OEE (%)</p>
+                            </div>
+                            <button onclick="downloadChartPNG('wip', 'wip_and_oee')" class="px-2 py-1 rounded mes-btn-sec border text-[10px] font-bold cursor-pointer">💾 PNG</button>
+                        </div>
+                        <div class="chart-wrap relative w-full h-56"><canvas id="modal-chart-wip"></canvas></div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="px-5 py-2.5 border-t mes-border flex items-center justify-between shrink-0 text-xs">
+                <span class="mes-text-muted text-[11px]">💡 คลิกที่ป้ายชื่อชุดข้อมูลด้านบนของกราฟเพื่อเปิด/ปิดเส้นข้อมูลได้</span>
+                <div class="flex items-center gap-2">
+                    <button onclick="closeChartModal(); openSummaryModal();" class="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold cursor-pointer">📋 ไปหน้าสรุปผล & คัดลอกรายงาน</button>
+                    <button onclick="closeChartModal()" class="px-4 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white font-bold cursor-pointer">ปิด</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================================
+         4. MODAL สรุปผลการจำลอง & โจทย์วิเคราะห์เชิงวิศวกรรมอุตสาหการ
+         ======================================================================== -->
+    <div id="summary-modal" class="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm hidden items-center justify-center p-3">
+        <div class="mes-surface rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto shadow-2xl border p-5 space-y-4">
+            <div class="flex items-center justify-between border-b mes-border pb-3">
+                <div>
+                    <h3 class="text-base md:text-lg font-bold mes-text-main">📋 รายงานสรุปผลการผลิต & โจทย์วิเคราะห์เชิงวิศวกรรมอุตสาหการ</h3>
+                    <p class="text-xs mes-text-muted">สายการผลิตขวดแก้วแบบเส้นตรง (Glass Bottle Linear Production Line)</p>
+                </div>
+                <button onclick="closeSummaryModal()" class="w-8 h-8 rounded-full mes-btn-sec border font-bold cursor-pointer">✕</button>
+            </div>
+
+            <div id="summary-result-banner" class="p-3.5 rounded-xl border"></div>
+
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center">
+                <div class="p-2.5 rounded-xl mes-subsurface border">
+                    <span class="text-[11px] mes-text-muted block">ผลผลิตขวดดีรวม</span>
+                    <span id="sum-good" class="text-lg font-bold font-mono-num text-teal-500">0 ขวด</span>
+                </div>
+                <div class="p-2.5 rounded-xl mes-subsurface border">
+                    <span class="text-[11px] mes-text-muted block">OEE เฉลี่ยสายการผลิต</span>
+                    <span id="sum-oee" class="text-lg font-bold font-mono-num text-indigo-500">0%</span>
+                </div>
+                <div class="p-2.5 rounded-xl mes-subsurface border">
+                    <span class="text-[11px] mes-text-muted block">ขวดเสียคัดแยก (Cullet)</span>
+                    <span id="sum-scrap" class="text-lg font-bold font-mono-num text-rose-500">0 ขวด</span>
+                </div>
+                <div class="p-2.5 rounded-xl mes-subsurface border">
+                    <span class="text-[11px] mes-text-muted block">สถานีคอขวดหลัก</span>
+                    <span id="sum-bn" class="text-xs font-bold mes-text-main mt-1 block">-</span>
+                </div>
+            </div>
+
+            <div class="mes-subsurface border rounded-xl p-3 space-y-2">
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-bold mes-text-main">📄 บันทึกผลการทดลอง (พร้อมคัดลอกส่งอาจารย์)</span>
+                    <button onclick="copyReportToClipboard()" class="px-3 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold shadow-sm cursor-pointer">
+                        📋 คัดลอกรายงานสรุปผล
+                    </button>
+                </div>
+                <textarea id="report-text" rows="5" readonly class="w-full text-[11px] font-mono-num mes-surface border rounded-lg p-2 focus:outline-none"></textarea>
+            </div>
+
+            <div class="bg-teal-500/10 border border-teal-500/30 rounded-xl p-3.5 space-y-2 text-xs">
+                <h4 class="font-bold text-teal-600 dark:text-teal-400 text-sm">🎓 โจทย์ท้าทายสำหรับนักศึกษาฝึกวิเคราะห์ (IE Assignment)</h4>
+                <ol class="list-decimal list-inside space-y-1.5 mes-text-main leading-relaxed">
+                    <li><strong>การแก้คอขวดที่เตาอบลดความเครียด (Annealing Bottleneck & Line Balancing):</strong> ในแผน 1 กะ เป้าหมาย 1,000 ขวด (Takt Time 28.8 วิ/ขวด) สถานี ST-02 อบลดความเครียดมี Eff.CT = 29.0 วินาที (ช้ากว่า Takt Time) เมื่อเพิ่มเครื่อง ST-02 เป็น 3 เครื่อง คอขวดจะย้ายไปสถานีใด และควรจัดสรรเครื่องจักรทั้ง 5 สถานีอย่างไรเพื่อให้ค่า LBE สูงสุด?</li>
+                    <li><strong>ผลกระทบของขนาด Lot และเวลา Setup (SMED):</strong> สถานี ST-02 และ ST-03 ต้องหยุดเปลี่ยนแม่พิมพ์/หัวพ่นเมื่อครบ Lot (5 และ 3 นาที) หากลดขนาด Lot จาก 50 เหลือ 10 ขวด จะทำให้ค่า Availability ใน OEE ลดลงเท่าใด และควรใช้หลักการ SMED แก้ไขอย่างไร?</li>
+                    <li><strong>การควบคุม Buffer ตามทฤษฎีข้อจำกัด (TOC):</strong> การปรับเพิ่มความจุ Buffer ระหว่างสถานีจาก 15 เป็น 24 ขวด ช่วยเพิ่มยอดผลิตขวดแก้วปลายทางได้จริงหรือไม่ หรือทำให้ Total WIP สะสมบนสายพานเพิ่มขึ้นโดยไม่จำเป็น?</li>
+                    <li><strong>การจัดการความเสี่ยงเตาหลอมและวัตถุดิบทรายแก้ว:</strong> เมื่อปรับตัวคูณอัตราเครื่องเสียเป็น 2.5x หรือเกิดเหตุการณ์ทรายแก้วขาดช่วง 10 นาที ควรเพิ่มจำนวนกะทำงานหรือเพิ่มเครื่องสำรองจุดใดจึงจะคุ้มค่าที่สุด?</li>
+                </ol>
+            </div>
+
+            <div class="flex justify-end gap-2">
+                <button onclick="closeSummaryModal(); openChartModal('all');" class="px-4 py-2 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold cursor-pointer">📈 ดูกราฟวิเคราะห์เชิงลึก</button>
+                <button onclick="closeSummaryModal()" class="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold cursor-pointer">กลับสู่หน้าจอ 3D</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * ============================================================================
+         * ส่วนที่ 1: โครงสร้างข้อมูลกระบวนการผลิตขวดแก้ว 5 สถานี (IE Data Model)
+         * ============================================================================
+         */
+        const INITIAL_STATIONS = [
+            {
+                id: 0,
+                code: 'ST-01',
+                name: 'หลอมแก้ว & เป่าขึ้นรูป (Furnace & IS Forming)',
+                shortName: '1. หลอม & เป่าขึ้นรูป',
+                cycleTime: 44,       // วินาที/ขวด
+                machines: 2,         // Eff.CT = 22.0s
+                scrapRate: 0.03,     // อัตราของเสีย 3.0%
+                setupTime: 0,
+                color: 0xea580c,     // สีส้มเตาหลอม
+                posX: -12.0
+            },
+            {
+                id: 1,
+                code: 'ST-02',
+                name: 'อบลดความเครียด (Annealing Lehr Tunnel)',
+                shortName: '2. อบลดความเครียด',
+                cycleTime: 58,       // วินาที/ขวด -> Eff.CT = 29.0s (คอขวดเริ่มต้นเทียบกับ Takt 28.8s)
+                machines: 2,
+                scrapRate: 0.02,     // อัตราของเสีย 2.0%
+                setupTime: 5 * 60,   // Setup 5 นาที/Lot
+                color: 0x0284c7,     // สีฟ้าน้ำทะเล
+                posX: -6.0
+            },
+            {
+                id: 2,
+                code: 'ST-03',
+                name: 'เคลือบผิว & ทำความเย็น (Cold-End Coating)',
+                shortName: '3. เคลือบผิว & ทำความเย็น',
+                cycleTime: 36,       // วินาที/ขวด -> Eff.CT = 18.0s
+                machines: 2,
+                scrapRate: 0.015,    // อัตราของเสีย 1.5%
+                setupTime: 3 * 60,   // Setup 3 นาที/Lot
+                color: 0x0d9488,     // สีเขียว Teal
+                posX: 0.0
+            },
+            {
+                id: 3,
+                code: 'ST-04',
+                name: 'ตรวจสอบคุณภาพ QC (Optical & Leak Inspection)',
+                shortName: '4. ตรวจสอบคุณภาพ QC',
+                cycleTime: 24,       // วินาที/ขวด -> Eff.CT = 24.0s
+                machines: 1,
+                scrapRate: 0.025,    // อัตราของเสีย 2.5%
+                setupTime: 0,
+                color: 0x7c3aed,     // สีม่วง QC
+                posX: 6.0
+            },
+            {
+                id: 4,
+                code: 'ST-05',
+                name: 'บรรจุลัง & พาเลท (Case Packing & Palletizer)',
+                shortName: '5. บรรจุลัง & พาเลท',
+                cycleTime: 20,       // วินาที/ขวด -> Eff.CT = 20.0s
+                machines: 1,
+                scrapRate: 0.0,      // อัตราของเสีย 0.0%
+                setupTime: 0,
+                color: 0x059669,     // สีเขียวมรกต
+                posX: 12.0
+            }
+        ];
+
+        // สถานะหลักของ Simulation
+        let simState = {
+            running: false,
+            speed: 1,
+            simTimeSec: 0,
+            day: 1,
+            shiftsPerDay: 1,
+            dailyDemand: 1000,
+            lotSize: 50,
+            bufferCapacity: 15,
+            failureMultiplier: 1.0,
+            materialShortageTimer: 0,
+            goodOutput: 0,
+            totalScrap: 0,
+            palletCount: 0,
+            rawStockCount: 16,
+            summaryShownToday: false,
+            chartHistory: [{ timeHr: 0, actual: 0, scrap: 0, wip: 4, oee: 0 }],
+            lastChartRecordSec: 0
+        };
+
+        let isDarkMode = false;
+        let stationsRuntime = [];
+        let conveyorItems = [];
+        let rejectItems = [];
+
+        /**
+         * ============================================================================
+         * ส่วนที่ 2: ฉาก 3 มิติโรงงานเส้นตรง (Straight Continuous Linear Line 20m × 42m)
+         * ============================================================================
+         */
+        let scene, camera, renderer, controls;
+        let ambientLight, dirLight, rimLight;
+        let floorMesh, gridHelper;
+        let factoryGroup = new THREE.Group();
+        let dynamicPartsGroup = new THREE.Group();
+        let beltStripeMeshes = [];
+        let agvInbound, agvOutbound;
+        let rawPalletMeshes = [];
+        let fgPalletMeshes = [];
+        let bottleneckRingMesh;
+
+        // แชร์ Geometry & Material ของขวดแก้ว 3 ระยะ (ป้องกัน WebGL กินแรมตอนรัน 10x)
+        let SHARED_BOTTLE_ASSETS = null;
+        function getSharedBottleAssets() {
+            if (SHARED_BOTTLE_ASSETS) return SHARED_BOTTLE_ASSETS;
+            SHARED_BOTTLE_ASSETS = {
+                baseGeom: new THREE.CylinderGeometry(0.145, 0.145, 0.04, 12),
+                bodyGeom: new THREE.CylinderGeometry(0.14, 0.145, 0.34, 12),
+                shoulderGeom: new THREE.CylinderGeometry(0.065, 0.14, 0.12, 12),
+                neckGeom: new THREE.CylinderGeometry(0.06, 0.065, 0.15, 10),
+                lipGeom: new THREE.CylinderGeometry(0.074, 0.074, 0.04, 10),
+                stages: [
+                    // Stage 0: แก้วหลอมร้อนเรืองแสงสีส้มอำพัน (ออกจากเตา ST-01)
+                    {
+                        glass: new THREE.MeshStandardMaterial({
+                            color: 0xfb923c, emissive: 0xea580c, emissiveIntensity: 0.8, roughness: 0.25
+                        }),
+                        lip: new THREE.MeshStandardMaterial({
+                            color: 0xfed7aa, emissive: 0xf97316, emissiveIntensity: 0.5, roughness: 0.3
+                        })
+                    },
+                    // Stage 1: แก้วใสอมฟ้าคริสตัล (หลังผ่านอุโมงค์อบ ST-02)
+                    {
+                        glass: new THREE.MeshStandardMaterial({
+                            color: 0xbae6fd, roughness: 0.12, metalness: 0.15, transparent: true, opacity: 0.78
+                        }),
+                        lip: new THREE.MeshStandardMaterial({
+                            color: 0xe0f2fe, roughness: 0.2
+                        })
+                    },
+                    // Stage 2: ขวดแก้วสีเขียวมรกตเงางามพร้อมฝาทอง (หลังเคลือบผิว ST-03)
+                    {
+                        glass: new THREE.MeshStandardMaterial({
+                            color: 0x10b981, roughness: 0.08, metalness: 0.2, transparent: true, opacity: 0.88
+                        }),
+                        lip: new THREE.MeshStandardMaterial({
+                            color: 0xfacc15, roughness: 0.3, metalness: 0.7
+                        })
+                    }
+                ]
+            };
+            return SHARED_BOTTLE_ASSETS;
+        }
+
+        function createGlassBottleMesh(stage) {
+            const a = getSharedBottleAssets();
+            const stg = a.stages[stage] || a.stages[0];
+            const g = new THREE.Group();
+
+            const base = new THREE.Mesh(a.baseGeom, stg.glass);
+            base.position.y = 0.02;
+            g.add(base);
+
+            const body = new THREE.Mesh(a.bodyGeom, stg.glass);
+            body.position.y = 0.21;
+            body.castShadow = true;
+            g.add(body);
+
+            const shoulder = new THREE.Mesh(a.shoulderGeom, stg.glass);
+            shoulder.position.y = 0.44;
+            g.add(shoulder);
+
+            const neck = new THREE.Mesh(a.neckGeom, stg.glass);
+            neck.position.y = 0.575;
+            g.add(neck);
+
+            const lip = new THREE.Mesh(a.lipGeom, stg.lip);
+            lip.position.y = 0.67;
+            g.add(lip);
+
+            return g;
+        }
+
+        function initThreeJS() {
+            const container = document.getElementById('canvas-container');
+
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0xe0f2fe);
+            scene.fog = new THREE.Fog(0xe0f2fe, 48, 95);
+
+            camera = new THREE.PerspectiveCamera(44, container.clientWidth / container.clientHeight, 0.1, 220);
+            camera.position.set(0, 19, 26);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+            renderer.setSize(container.clientWidth, container.clientHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            container.appendChild(renderer.domElement);
+
+            controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.06;
+            controls.maxPolarAngle = Math.PI / 2 - 0.04;
+            controls.minDistance = 5;
+            controls.maxDistance = 65;
+            controls.target.set(0, 1.2, 0);
+
+            ambientLight = new THREE.AmbientLight(0xffffff, 0.75);
+            scene.add(ambientLight);
+
+            dirLight = new THREE.DirectionalLight(0xffffff, 0.82);
+            dirLight.position.set(14, 34, 22);
+            dirLight.castShadow = true;
+            dirLight.shadow.mapSize.width = 2048;
+            dirLight.shadow.mapSize.height = 2048;
+            dirLight.shadow.camera.near = 5;
+            dirLight.shadow.camera.far = 90;
+            const d = 24;
+            dirLight.shadow.camera.left = -d;
+            dirLight.shadow.camera.right = d;
+            dirLight.shadow.camera.top = d;
+            dirLight.shadow.camera.bottom = -d;
+            scene.add(dirLight);
+
+            rimLight = new THREE.DirectionalLight(0x5eead4, 0.35);
+            rimLight.position.set(-18, 15, -20);
+            scene.add(rimLight);
+
+            scene.add(factoryGroup);
+            scene.add(dynamicPartsGroup);
+
+            buildLinearFactoryEnvironment();
+            buildLinearAGVSystem();
+
+            window.addEventListener('resize', onWindowResize);
+        }
+
+        // สร้างสภาพแวดล้อมโรงงาน 20m × 42m แบบเส้นตรงพร้อมโครงเหล็ก Gantry Arches
+        function buildLinearFactoryEnvironment() {
+            // พื้นโรงงานขนาด 42m (แกน X) × 20m (แกน Z)
+            floorMesh = new THREE.Mesh(
+                new THREE.BoxGeometry(42, 0.4, 20),
+                new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.75, metalness: 0.1 })
+            );
+            floorMesh.position.y = -0.2;
+            floorMesh.receiveShadow = true;
+            scene.add(floorMesh);
+
+            gridHelper = new THREE.GridHelper(42, 42, 0x94a3b8, 0xb8c4d4);
+            gridHelper.position.y = 0.01;
+            scene.add(gridHelper);
+
+            // เส้นเขตความปลอดภัยสีเหลืองรอบโรงงาน (40m × 18m)
+            const yellowMat = new THREE.MeshBasicMaterial({ color: 0xeab308 });
+            [
+                { w: 40, d: 0.18, x: 0, z: -9.0 },
+                { w: 40, d: 0.18, x: 0, z: 9.0 },
+                { w: 0.18, d: 18, x: -20.0, z: 0 },
+                { w: 0.18, d: 18, x: 20.0, z: 0 }
+            ].forEach(l => {
+                const m = new THREE.Mesh(new THREE.PlaneGeometry(l.w, l.d), yellowMat);
+                m.rotation.x = -Math.PI / 2;
+                m.position.set(l.x, 0.02, l.z);
+                scene.add(m);
+            });
+
+            // ทางเดินวิศวกรด้านหน้าสายการผลิต (สีเขียว Teal จาง)
+            const walkway = new THREE.Mesh(
+                new THREE.PlaneGeometry(34, 3.2),
+                new THREE.MeshBasicMaterial({ color: 0x0d9488, transparent: true, opacity: 0.14 })
+            );
+            walkway.rotation.x = -Math.PI / 2;
+            walkway.position.set(0, 0.015, 4.8);
+            scene.add(walkway);
+
+            // รั้วกั้นเขตความปลอดภัยทรงเตี้ย (Low-profile Safety Guardrails) ไม่บังมุมมอง
+            const postMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.4, metalness: 0.3 });
+            const railMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5, metalness: 0.6 });
+            [-14, -7, 0, 7, 14].forEach(gx => {
+                const postFront = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.55, 8), postMat);
+                postFront.position.set(gx, 0.275, 2.7);
+                scene.add(postFront);
+
+                const postBack = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.55, 8), postMat);
+                postBack.position.set(gx, 0.275, -3.6);
+                scene.add(postBack);
+            });
+            const railFront = new THREE.Mesh(new THREE.BoxGeometry(28.2, 0.08, 0.08), railMat);
+            railFront.position.set(0, 0.48, 2.7);
+            scene.add(railFront);
+
+            const railBack = new THREE.Mesh(new THREE.BoxGeometry(28.2, 0.08, 0.08), railMat);
+            railBack.position.set(0, 0.48, -3.6);
+            scene.add(railBack);
+
+            // ชั้นวางพาเลทอุตสาหกรรมชิดขอบหลังโรงงาน (เพิ่มมิติโดยไม่บังเครื่องจักร)
+            const rackMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, metalness: 0.5, roughness: 0.4 });
+            const shelfMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.6 });
+            [-11, 0, 11].forEach(rx => {
+                [-1.4, 1.4].forEach(dx => {
+                    const upright = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.6, 0.9), rackMat);
+                    upright.position.set(rx + dx, 1.3, -7.8);
+                    scene.add(upright);
+                });
+                [0.9, 2.1].forEach(sy => {
+                    const beam = new THREE.Mesh(new THREE.BoxGeometry(2.9, 0.1, 0.95), shelfMat);
+                    beam.position.set(rx, sy, -7.8);
+                    scene.add(beam);
+                });
+            });
+
+            // วงแหวนเลเซอร์สีแดง-ส้มชี้สถานีคอขวดแบบเรียลไทม์
+            const ringGeom = new THREE.RingGeometry(1.75, 2.08, 36);
+            ringGeom.rotateX(-Math.PI / 2);
+            const ringMat = new THREE.MeshBasicMaterial({
+                color: 0xef4444, transparent: true, opacity: 0.82, side: THREE.DoubleSide
+            });
+            bottleneckRingMesh = new THREE.Mesh(ringGeom, ringMat);
+            bottleneckRingMesh.position.set(-6.0, 0.035, -2.0);
+            scene.add(bottleneckRingMesh);
+
+            buildStraightConveyor();
+        }
+
+        // สร้างสายพานลำเลียงเส้นตรงยาว 33 เมตร (x = -16.5 ถึง +16.5) และถังทิ้งเศษแก้วแตก
+        function buildStraightConveyor() {
+            const frameMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.65, roughness: 0.35 });
+            const beltMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.8 });
+            const stripeMat = new THREE.MeshBasicMaterial({ color: 0x64748b });
+
+            const len = 33.0;
+            const frame = new THREE.Mesh(new THREE.BoxGeometry(len, 0.16, 1.15), frameMat);
+            frame.position.set(0, 0.68, 0);
+            frame.receiveShadow = true;
+            scene.add(frame);
+
+            const belt = new THREE.Mesh(new THREE.BoxGeometry(len - 0.2, 0.08, 0.94), beltMat);
+            belt.position.set(0, 0.77, 0);
+            belt.receiveShadow = true;
+            scene.add(belt);
+
+            // ขีดบนสายพานวิ่งตามทิศทางซ้ายไปขวา
+            const numStripes = 28;
+            for (let i = 0; i < numStripes; i++) {
+                const distAlong = (i / numStripes) * len;
+                const stripe = new THREE.Mesh(new THREE.PlaneGeometry(0.08, 0.86), stripeMat);
+                stripe.rotation.x = -Math.PI / 2;
+                stripe.position.set(-16.5 + distAlong, 0.815, 0);
+                scene.add(stripe);
+                beltStripeMeshes.push({ mesh: stripe, len: len, dist: distAlong });
+            }
+
+            // ขาตั้งสายพาน
+            for (let i = 0; i <= 11; i++) {
+                const lx = -16.2 + (i / 11) * 32.4;
+                const leg = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.62, 1.0), frameMat);
+                leg.position.set(lx, 0.31, 0);
+                scene.add(leg);
+            }
+
+            // ถังทิ้งเศษแก้วแตก (Cullet Scrap Bin) สีแดงด้านหน้าสถานี ST-04 (x = 6.0, z = 1.6)
+            const binGroup = new THREE.Group();
+            const binBase = new THREE.Mesh(
+                new THREE.BoxGeometry(1.3, 0.75, 1.3),
+                new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.5 })
+            );
+            binBase.position.y = 0.375;
+            binBase.castShadow = true;
+            binGroup.add(binBase);
+
+            const binHole = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.05, 1.1), new THREE.MeshBasicMaterial({ color: 0x450a0a }));
+            binHole.position.y = 0.76;
+            binGroup.add(binHole);
+
+            const chute = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.08, 1.1), new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.6 }));
+            chute.position.set(0, 0.78, -0.7);
+            chute.rotation.x = 0.18;
+            binGroup.add(chute);
+
+            binGroup.position.set(6.0, 0, 1.6);
+            scene.add(binGroup);
+        }
+
+        // สร้างโซน AGV ขาเข้า (ซ้ายสุด x = -18.2) และขาออก (ขวาสุด x = +18.2)
+        function buildLinearAGVSystem() {
+            const trackMat = new THREE.MeshBasicMaterial({ color: 0x0d9488, transparent: true, opacity: 0.45 });
+
+            const trackIn = new THREE.Mesh(new THREE.PlaneGeometry(5.5, 0.18), trackMat);
+            trackIn.rotation.x = -Math.PI / 2;
+            trackIn.position.set(-18.2, 0.025, 0);
+            scene.add(trackIn);
+
+            const trackOut = new THREE.Mesh(new THREE.PlaneGeometry(5.5, 0.18), trackMat);
+            trackOut.rotation.x = -Math.PI / 2;
+            trackOut.position.set(18.2, 0.025, 0);
+            scene.add(trackOut);
+
+            const palletMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.85 });
+            const pIn = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.16, 1.8), palletMat);
+            pIn.position.set(-17.6, 0.08, 0);
+            pIn.receiveShadow = true;
+            scene.add(pIn);
+
+            const pOut = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.16, 1.8), palletMat);
+            pOut.position.set(17.6, 0.08, 0);
+            pOut.receiveShadow = true;
+            scene.add(pOut);
+
+            // กองถุงวัตถุดิบทรายแก้ว & โซดาแอช (16 ก้อน)
+            const bagGeom = new THREE.BoxGeometry(0.36, 0.22, 0.36);
+            const bagMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.85 });
+            rawPalletMeshes = [];
+            for (let i = 0; i < 16; i++) {
+                const bag = new THREE.Mesh(bagGeom, bagMat);
+                const col = i % 2;
+                const row = Math.floor((i % 8) / 2);
+                const layer = Math.floor(i / 8);
+                bag.position.set(-17.6 + (col - 0.5) * 0.45, 0.27 + layer * 0.23, (row - 1.5) * 0.4);
+                bag.castShadow = true;
+                scene.add(bag);
+                rawPalletMeshes.push(bag);
+            }
+
+            // ขวดแก้วสำเร็จรูปเรียงบนพาเลทขาออก (8 ขวดต่อรอบ AGV)
+            fgPalletMeshes = [];
+            for (let i = 0; i < 8; i++) {
+                const b = createGlassBottleMesh(2);
+                const col = i % 2;
+                const row = Math.floor(i / 2);
+                b.position.set(17.6 + (col - 0.5) * 0.45, 0.16, (row - 1.5) * 0.38);
+                b.visible = false;
+                scene.add(b);
+                fgPalletMeshes.push(b);
+            }
+
+            agvInbound = createAGVModel(0x0284c7);
+            agvInbound.rotation.y = Math.PI / 2;
+            agvInbound.position.set(-19.6, 0, 0);
+            scene.add(agvInbound);
+
+            agvOutbound = createAGVModel(0x059669);
+            agvOutbound.rotation.y = -Math.PI / 2;
+            agvOutbound.position.set(19.6, 0, 0);
+            scene.add(agvOutbound);
+        }
+
+        function createAGVModel(colorHex) {
+            const g = new THREE.Group();
+            const body = new THREE.Mesh(
+                new THREE.BoxGeometry(1.5, 0.28, 1.8),
+                new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.4, metalness: 0.5 })
+            );
+            body.position.y = 0.2;
+            body.castShadow = true;
+            g.add(body);
+
+            const lightBar = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.08, 0.08), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+            lightBar.position.set(0, 0.22, 0.91);
+            g.add(lightBar);
+
+            const pallet = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.12, 1.4), new THREE.MeshStandardMaterial({ color: 0xb45309 }));
+            pallet.position.y = 0.4;
+            g.add(pallet);
+            return g;
+        }
+
+        // สร้างโมเดลเครื่องจักร 5 สถานีเรียงตามแนวเส้นตรง (วางด้านหลังสายพาน z = -1.95)
+        function rebuild3DMachines() {
+            while (factoryGroup.children.length > 0) {
+                factoryGroup.remove(factoryGroup.children[0]);
+            }
+
+            stationsRuntime.forEach((st, sIdx) => {
+                const count = st.machines.length;
+                for (let mIdx = 0; mIdx < count; mIdx++) {
+                    // จัดเรียงเครื่องขนานไปกับสายพานเส้นตรง
+                    const offsetX = (mIdx - (count - 1) / 2) * 1.95;
+                    const mx = st.posX + offsetX;
+                    const mz = -1.95;
+
+                    const machineGroup = createGlassMachineModel(sIdx, st.color);
+                    machineGroup.position.set(mx, 0, mz);
+                    factoryGroup.add(machineGroup);
+
+                    st.machines[mIdx].meshGroup = machineGroup;
+                    st.machines[mIdx].beaconMesh = machineGroup.getObjectByName('statusBeacon');
+                    st.machines[mIdx].baseStrip = machineGroup.getObjectByName('baseStrip');
+                    st.machines[mIdx].movingTool = machineGroup.getObjectByName('movingTool');
+                    st.machines[mIdx].sparkMesh = machineGroup.getObjectByName('sparkEffect');
+
+                    if (st.machines[mIdx].currentItem) {
+                        placeBottleInMachine(st.machines[mIdx].currentItem, machineGroup);
+                    }
+                }
+            });
+        }
+
+        function placeBottleInMachine(partItem, machineGroup) {
+            if (!partItem || !machineGroup) return;
+            partItem.mesh.visible = true;
+            partItem.mesh.position.set(machineGroup.position.x, 0.74, machineGroup.position.z + 0.42);
+        }
+
+        function createGlassMachineModel(stationIdx, colorHex) {
+            const group = new THREE.Group();
+            const bodyMat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.35, metalness: 0.35 });
+            const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5, metalness: 0.6 });
+            const steelMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.25, metalness: 0.85 });
+
+            const base = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.68, 1.75), darkMat);
+            base.position.y = 0.34;
+            base.castShadow = true;
+            base.receiveShadow = true;
+            group.add(base);
+
+            const baseStrip = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.1, 1.8), new THREE.MeshBasicMaterial({ color: 0xfacc15 }));
+            baseStrip.position.y = 0.68;
+            baseStrip.name = 'baseStrip';
+            group.add(baseStrip);
+
+            if (stationIdx === 0) {
+                // ST-01: เตาหลอมแก้วทรงกระบอก + หัวเป่าลมขึ้นรูปเลื่อนขึ้นลง
+                const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.7, 1.35, 14), bodyMat);
+                tank.position.set(0, 1.35, -0.25);
+                tank.castShadow = true;
+                group.add(tank);
+
+                const plunger = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.3, 0.45, 12), steelMat);
+                plunger.position.set(0, 1.65, 0.42);
+                plunger.name = 'movingTool';
+                group.add(plunger);
+
+                const glow = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 10), new THREE.MeshBasicMaterial({ color: 0xff5500 }));
+                glow.position.set(0, 1.12, 0.42);
+                glow.visible = false;
+                glow.name = 'sparkEffect';
+                group.add(glow);
+            } else if (stationIdx === 1) {
+                // ST-02: อุโมงค์อบลดความเครียด Annealing Lehr + ปล่องระบายความร้อน
+                const tunnel = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.5, 1.65), bodyMat);
+                tunnel.position.set(0, 1.43, 0);
+                tunnel.castShadow = true;
+                group.add(tunnel);
+
+                const chimney = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 0.6, 10), darkMat);
+                chimney.position.set(-0.35, 2.4, -0.35);
+                group.add(chimney);
+
+                const heaterCoil = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.14, 0.35), new THREE.MeshBasicMaterial({ color: 0xf97316 }));
+                heaterCoil.position.set(0, 1.55, 0.45);
+                heaterCoil.name = 'movingTool';
+                group.add(heaterCoil);
+
+                const heatGlow = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.55, 0.25), new THREE.MeshBasicMaterial({ color: 0xfb923c, transparent: true, opacity: 0.48 }));
+                heatGlow.position.set(0, 1.25, 0.55);
+                heatGlow.visible = false;
+                heatGlow.name = 'sparkEffect';
+                group.add(heatGlow);
+            } else if (stationIdx === 2) {
+                // ST-03: ซุ้มเคลือบผิว Cold-End Coating + พัดลมระบายความร้อนหมุนด้านบน
+                const hood = new THREE.Mesh(new THREE.BoxGeometry(1.55, 1.55, 1.45), bodyMat);
+                hood.position.set(0, 1.45, -0.05);
+                hood.castShadow = true;
+                group.add(hood);
+
+                const fanBlades = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.08, 0.22), steelMat);
+                fanBlades.position.set(0, 2.32, -0.05);
+                fanBlades.name = 'movingTool';
+                group.add(fanBlades);
+
+                const sprayMist = new THREE.Mesh(
+                    new THREE.ConeGeometry(0.32, 0.65, 12),
+                    new THREE.MeshBasicMaterial({ color: 0x2dd4bf, transparent: true, opacity: 0.45 })
+                );
+                sprayMist.position.set(0, 1.2, 0.42);
+                sprayMist.visible = false;
+                sprayMist.name = 'sparkEffect';
+                group.add(sprayMist);
+            } else if (stationIdx === 3) {
+                // ST-04: สะพานกล้องตรวจ Optical QC + หัวสแกนเลเซอร์สีเขียว
+                const arch = new THREE.Mesh(new THREE.BoxGeometry(1.45, 1.3, 0.3), bodyMat);
+                arch.position.set(0, 1.35, 0);
+                arch.castShadow = true;
+                group.add(arch);
+
+                const opticalHead = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.28, 0.35), steelMat);
+                opticalHead.position.set(0, 1.58, 0.42);
+                opticalHead.name = 'movingTool';
+                group.add(opticalHead);
+
+                const laserCone = new THREE.Mesh(
+                    new THREE.ConeGeometry(0.28, 0.68, 12),
+                    new THREE.MeshBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.5 })
+                );
+                laserCone.position.set(0, 1.08, 0.42);
+                laserCone.visible = false;
+                laserCone.name = 'sparkEffect';
+                group.add(laserCone);
+            } else {
+                // ST-05: ตู้บรรจุลัง & แขนกลหุ่นยนต์จัดเรียงขวดลงพาเลท
+                const cabinet = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.2, 1.35), bodyMat);
+                cabinet.position.set(0, 1.28, -0.1);
+                cabinet.castShadow = true;
+                group.add(cabinet);
+
+                const robotArm = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 1.45), steelMat);
+                robotArm.position.set(0, 2.02, 0.15);
+                robotArm.name = 'movingTool';
+                group.add(robotArm);
+            }
+
+            // เสาไฟสถานะ Andon Tower Light 3 สี
+            const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.65, 8), darkMat);
+            pole.position.set(0.65, 2.45, 0.62);
+            group.add(pole);
+
+            const beaconMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xfacc15, emissiveIntensity: 0.9 });
+            const beacon = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.32, 14), beaconMat);
+            beacon.position.set(0.65, 2.85, 0.62);
+            beacon.name = 'statusBeacon';
+            group.add(beacon);
+
+            return group;
+        }
+
+        /**
+         * ============================================================================
+         * ส่วนที่ 2.5: ระบบสลับธีม สว่าง / มืด (UI + Three.js 3D + Chart.js)
+         * ============================================================================
+         */
+        function toggleTheme() {
+            isDarkMode = !isDarkMode;
+            document.body.classList.toggle('dark', isDarkMode);
+
+            const btn = document.getElementById('btn-theme');
+            btn.innerHTML = isDarkMode ? '☀️ โหมดสว่าง' : '🌙 โหมดมืด';
+
+            if (scene) {
+                const bgHex = isDarkMode ? 0x090d16 : 0xe0f2fe;
+                scene.background = new THREE.Color(bgHex);
+                scene.fog = new THREE.Fog(bgHex, 48, 95);
+
+                if (floorMesh) {
+                    floorMesh.material.color.setHex(isDarkMode ? 0x1e293b : 0xcbd5e1);
+                }
+                if (gridHelper) {
+                    scene.remove(gridHelper);
+                    gridHelper = isDarkMode
+                        ? new THREE.GridHelper(42, 42, 0x334155, 0x1e293b)
+                        : new THREE.GridHelper(42, 42, 0x94a3b8, 0xb8c4d4);
+                    gridHelper.position.y = 0.01;
+                    scene.add(gridHelper);
+                }
+
+                if (ambientLight) ambientLight.intensity = isDarkMode ? 0.45 : 0.75;
+                if (dirLight) dirLight.intensity = isDarkMode ? 0.65 : 0.82;
+                if (rimLight) rimLight.intensity = isDarkMode ? 0.55 : 0.35;
+            }
+
+            drawMiniOutputChart();
+            applyThemeToModalCharts();
+            showToast(isDarkMode ? '🌙 สลับเป็นโหมดมืด (Night Shift) แล้ว' : '☀️ สลับเป็นโหมดสว่าง (Day Shift) แล้ว');
+        }
+
+        function applyThemeToModalCharts() {
+            const textColor = isDarkMode ? '#cbd5e1' : '#475569';
+            const gridColor = isDarkMode ? 'rgba(148, 163, 184, 0.14)' : 'rgba(148, 163, 184, 0.25)';
+
+            Object.values(modalCharts).forEach(ch => {
+                if (!ch) return;
+                if (ch.options.plugins?.legend?.labels) ch.options.plugins.legend.labels.color = textColor;
+                if (ch.options.scales) {
+                    Object.values(ch.options.scales).forEach(s => {
+                        if (!s.ticks) s.ticks = {};
+                        s.ticks.color = textColor;
+                        if (s.title) s.title.color = textColor;
+                        if (!s.grid) s.grid = {};
+                        s.grid.color = gridColor;
+                    });
+                }
+                ch.update('none');
+            });
+        }
+
+        /**
+         * ============================================================================
+         * ส่วนที่ 3: ฟิสิกส์สายพานสะสมงานเส้นตรง (Straight Accumulating Conveyor)
+         * ============================================================================
+         */
+        const TRACK_START_X = -16.2;
+        const TRACK_END_X = 16.2;
+        const PART_SPACING = 0.72; // ระยะห่างขวดแก้วบนสายพาน
+
+        function initSimulationData() {
+            stationsRuntime = INITIAL_STATIONS.map(cfg => {
+                const mList = [];
+                for (let i = 0; i < cfg.machines; i++) {
+                    mList.push({
+                        id: i, state: 'IDLE', progressSec: 0, downTimerSec: 0,
+                        setupTimerSec: 0, partsInLotCount: 0, busyTimeSec: 0,
+                        downTimeSec: 0, currentItem: null
+                    });
+                }
+                return { ...cfg, machines: mList, completedCount: 0, scrapCount: 0 };
+            });
+
+            conveyorItems.forEach(item => dynamicPartsGroup.remove(item.mesh));
+            rejectItems.forEach(r => dynamicPartsGroup.remove(r.mesh));
+            conveyorItems = [];
+            rejectItems = [];
+
+            simState.simTimeSec = 0;
+            simState.day = 1;
+            simState.materialShortageTimer = 0;
+            simState.goodOutput = 0;
+            simState.totalScrap = 0;
+            simState.palletCount = 0;
+            simState.rawStockCount = 16;
+            simState.summaryShownToday = false;
+            simState.chartHistory = [{ timeHr: 0, actual: 0, scrap: 0, wip: 4, oee: 0 }];
+            simState.lastChartRecordSec = 0;
+
+            for (let i = 0; i < 4; i++) {
+                spawnBottleOnConveyor(-13.2 - i * PART_SPACING);
+            }
+
+            rebuild3DMachines();
+            createStationLabels();
+            updateUIControls();
+            updateKPIs();
+            if (isChartModalOpen) updateModalCharts();
+        }
+
+        function spawnBottleOnConveyor(initialX = TRACK_START_X) {
+            const mesh = createGlassBottleMesh(0);
+            mesh.position.set(initialX, 0.82, 0);
+            dynamicPartsGroup.add(mesh);
+
+            conveyorItems.push({
+                id: Math.random(), x: initialX, nextStationIdx: 0,
+                state: 'MOVING', stage: 0, mesh: mesh
+            });
+        }
+
+        function computeCurrentMetrics() {
+            const totalShiftSec = simState.shiftsPerDay * 8 * 3600;
+            const taktTimeSec = totalShiftSec / simState.dailyDemand;
+
+            let bottleneckStation = stationsRuntime[0];
+            let maxEffectiveCT = 0;
+            let sumEffCT = 0;
+
+            const effCTList = stationsRuntime.map(st => {
+                const effCT = st.cycleTime / st.machines.length;
+                sumEffCT += effCT;
+                if (effCT > maxEffectiveCT) {
+                    maxEffectiveCT = effCT;
+                    bottleneckStation = st;
+                }
+                return effCT;
+            });
+
+            const lbePct = (sumEffCT / (stationsRuntime.length * maxEffectiveCT)) * 100;
+
+            let totalAvailableSec = 0;
+            let totalDownSec = 0;
+            const utilList = stationsRuntime.map(st => {
+                let stBusy = 0;
+                st.machines.forEach(m => {
+                    stBusy += m.busyTimeSec;
+                    totalDownSec += m.downTimeSec;
+                });
+                const stAvail = Math.max(simState.simTimeSec * st.machines.length, 1);
+                totalAvailableSec += stAvail;
+                return simState.simTimeSec > 0 ? Math.min(100, (stBusy / stAvail) * 100) : 0;
+            });
+
+            const totalProduced = simState.goodOutput + simState.totalScrap;
+            const availability = simState.simTimeSec > 0 ? Math.max(0, 1 - (totalDownSec / totalAvailableSec)) : 1;
+            const operatingTimeSec = Math.max(simState.simTimeSec * availability, 1);
+            const theoreticalMaxOutput = operatingTimeSec / maxEffectiveCT;
+            const performance = simState.simTimeSec > 0 ? Math.min(1, totalProduced / theoreticalMaxOutput) : 0;
+            const quality = totalProduced > 0 ? (simState.goodOutput / totalProduced) : 1;
+            const oee = availability * performance * quality * 100;
+
+            return {
+                taktTimeSec, bottleneckStation, maxEffectiveCT, effCTList,
+                lbePct, utilList, availability, performance, quality, oee
+            };
+        }
+
+        function stepSimulation(dtSec) {
+            simState.simTimeSec += dtSec;
+
+            if (simState.materialShortageTimer > 0) {
+                simState.materialShortageTimer = Math.max(0, simState.materialShortageTimer - dtSec);
+                if (simState.materialShortageTimer === 0) {
+                    addLog('วัตถุดิบทรายแก้วเข้าสู่เตาหลอมตามปกติแล้ว', 'text-emerald-400');
+                }
+            }
+
+            // ป้อนขวดแก้วดิบเข้าต้นสายพานฝั่งซ้าย
+            if (simState.materialShortageTimer <= 0) {
+                const firstItem = conveyorItems.find(it => it.state !== 'PROCESSING');
+                const canFeed = !firstItem || firstItem.x > (TRACK_START_X + PART_SPACING * 1.1);
+                const preSt1Count = conveyorItems.filter(it => it.nextStationIdx === 0 && it.state !== 'PROCESSING').length;
+                if (canFeed && preSt1Count < 4) {
+                    spawnBottleOnConveyor(TRACK_START_X);
+                    simState.rawStockCount--;
+                    if (simState.rawStockCount <= 2) simState.rawStockCount = 16;
+                }
+            }
+
+            // เคลื่อนขวดแก้วตามสายพานเส้นตรงจากซ้ายไปขวาโดยไม่ซ้อนทับกัน
+            conveyorItems.sort((a, b) => b.x - a.x);
+            const conveyorSpeedMPS = 1.25;
+
+            for (let i = 0; i < conveyorItems.length; i++) {
+                const item = conveyorItems[i];
+                if (item.state === 'PROCESSING') continue;
+
+                const targetX = (item.nextStationIdx < 5)
+                    ? (stationsRuntime[item.nextStationIdx].posX - 0.5)
+                    : TRACK_END_X;
+
+                let limitX = targetX;
+                for (let j = i - 1; j >= 0; j--) {
+                    if (conveyorItems[j].state !== 'PROCESSING') {
+                        limitX = Math.min(limitX, conveyorItems[j].x - PART_SPACING);
+                        break;
+                    }
+                }
+
+                if (item.x < limitX) {
+                    item.x = Math.min(limitX, item.x + conveyorSpeedMPS * dtSec);
+                    item.state = 'MOVING';
+                }
+
+                if (item.nextStationIdx < 5 && Math.abs(item.x - targetX) < 0.08) {
+                    item.x = targetX;
+                    item.state = 'QUEUED';
+                }
+
+                if (item.nextStationIdx === 5 && item.x >= (TRACK_END_X - 0.2)) {
+                    dynamicPartsGroup.remove(item.mesh);
+                    conveyorItems.splice(i, 1);
+                    i--;
+
+                    simState.goodOutput++;
+                    simState.palletCount++;
+                    if (simState.palletCount > 8) simState.palletCount = 1;
+                }
+            }
+
+            // ประมวลผลเครื่องจักรทั้ง 5 สถานี
+            for (let sIdx = 0; sIdx < stationsRuntime.length; sIdx++) {
+                const st = stationsRuntime[sIdx];
+
+                st.machines.forEach(m => {
+                    if (m.state === 'DOWN') {
+                        m.downTimerSec -= dtSec;
+                        m.downTimeSec += dtSec;
+                        if (m.downTimerSec <= 0) {
+                            m.state = 'IDLE';
+                            addLog(`ซ่อมเครื่อง ${st.code} #${m.id + 1} เสร็จสิ้น พร้อมทำงาน`, 'text-emerald-400');
+                        }
+                        return;
+                    }
+
+                    if (m.state === 'SETUP') {
+                        m.setupTimerSec -= dtSec;
+                        m.downTimeSec += dtSec;
+                        if (m.setupTimerSec <= 0) {
+                            m.state = 'IDLE';
+                            m.partsInLotCount = 0;
+                        }
+                        return;
+                    }
+
+                    if (m.state === 'RUNNING') {
+                        const failProbPerSec = 0.00014 * simState.failureMultiplier;
+                        if (Math.random() < failProbPerSec * dtSec) {
+                            m.state = 'DOWN';
+                            m.downTimerSec = 180 + Math.random() * 240;
+                            addLog(`⚠️ แจ้งเตือน: เครื่อง ${st.code} #${m.id + 1} ขัดข้องกะทันหัน!`, 'text-rose-400');
+                            return;
+                        }
+
+                        m.progressSec += dtSec;
+                        m.busyTimeSec += dtSec;
+
+                        if (m.progressSec >= st.cycleTime) {
+                            const outX = st.posX + 0.55;
+                            const spaceClear = !conveyorItems.some(it => it.state !== 'PROCESSING' && Math.abs(it.x - outX) < PART_SPACING * 0.9);
+                            const bufferCount = conveyorItems.filter(it => it.nextStationIdx === (sIdx + 1) && it.state !== 'PROCESSING').length;
+                            const canRelease = (sIdx === 4) ? spaceClear : (spaceClear && bufferCount < simState.bufferCapacity);
+
+                            if (canRelease) {
+                                const part = m.currentItem;
+                                m.currentItem = null;
+                                m.progressSec = 0;
+                                m.state = 'IDLE';
+                                m.partsInLotCount++;
+
+                                if (Math.random() < st.scrapRate) {
+                                    st.scrapCount++;
+                                    simState.totalScrap++;
+                                    if (part) {
+                                        if (sIdx === 3) spawnRejectAnimation(part.mesh);
+                                        else dynamicPartsGroup.remove(part.mesh);
+                                        const idx = conveyorItems.indexOf(part);
+                                        if (idx !== -1) conveyorItems.splice(idx, 1);
+                                    }
+                                } else {
+                                    st.completedCount++;
+                                    if (part) {
+                                        if (sIdx === 1) upgradeBottleStage(part, 1);
+                                        if (sIdx === 2) upgradeBottleStage(part, 2);
+                                        part.x = outX;
+                                        part.nextStationIdx = sIdx + 1;
+                                        part.state = 'MOVING';
+                                        part.mesh.visible = true;
+                                    }
+                                }
+
+                                if (st.setupTime > 0 && m.partsInLotCount >= simState.lotSize) {
+                                    m.state = 'SETUP';
+                                    m.setupTimerSec = st.setupTime;
+                                }
+                            }
+                        }
+                    }
+
+                    if (m.state === 'IDLE') {
+                        const queuedPart = conveyorItems.find(it => it.nextStationIdx === sIdx && it.state === 'QUEUED');
+                        if (queuedPart) {
+                            queuedPart.state = 'PROCESSING';
+                            placeBottleInMachine(queuedPart, m.meshGroup);
+                            m.currentItem = queuedPart;
+                            m.state = 'RUNNING';
+                            m.progressSec = 0;
+                        }
+                    }
+                });
+            }
+
+            if (simState.simTimeSec - simState.lastChartRecordSec >= 600) {
+                simState.lastChartRecordSec = simState.simTimeSec;
+                const metrics = computeCurrentMetrics();
+                simState.chartHistory.push({
+                    timeHr: simState.simTimeSec / 3600,
+                    actual: simState.goodOutput,
+                    scrap: simState.totalScrap,
+                    wip: conveyorItems.length,
+                    oee: Number(metrics.oee.toFixed(1))
+                });
+            }
+
+            const totalWorkSecPerDay = simState.shiftsPerDay * 8 * 3600;
+            if (simState.simTimeSec >= totalWorkSecPerDay && !simState.summaryShownToday) {
+                simState.summaryShownToday = true;
+                const metrics = computeCurrentMetrics();
+                simState.chartHistory.push({
+                    timeHr: simState.simTimeSec / 3600,
+                    actual: simState.goodOutput,
+                    scrap: simState.totalScrap,
+                    wip: conveyorItems.length,
+                    oee: Number(metrics.oee.toFixed(1))
+                });
+                pauseSim();
+                updateKPIs();
+                addLog(`🏁 จบกะการทำงาน ผลิตขวดแก้วคุณภาพได้ ${simState.goodOutput} ขวด`, 'text-teal-400');
+                openSummaryModal();
+            }
+        }
+
+        function upgradeBottleStage(part, newStage) {
+            if (part.stage === newStage) return;
+            part.stage = newStage;
+            const oldPos = part.mesh.position.clone();
+            dynamicPartsGroup.remove(part.mesh);
+
+            const newMesh = createGlassBottleMesh(newStage);
+            newMesh.position.copy(oldPos);
+            dynamicPartsGroup.add(newMesh);
+            part.mesh = newMesh;
+        }
+
+        function spawnRejectAnimation(mesh) {
+            mesh.visible = true;
+            mesh.position.set(6.0, 0.85, 0.2);
+            rejectItems.push({
+                mesh: mesh, progress: 0,
+                start: new THREE.Vector3(6.0, 0.85, 0.2),
+                end: new THREE.Vector3(6.0, 0.4, 1.6)
+            });
+        }
+
+        /**
+         * ============================================================================
+         * ส่วนที่ 4: อัปเดตแอนิเมชัน 3 มิติ
+         * ============================================================================
+         */
+        function update3DVisuals(realDt, nowMs) {
+            const visualSpeed = simState.running ? (0.6 + simState.speed * 0.25) : 0;
+
+            if (visualSpeed > 0) {
+                beltStripeMeshes.forEach(bs => {
+                    bs.dist += realDt * visualSpeed * 1.4;
+                    if (bs.dist > bs.len) bs.dist -= bs.len;
+                    bs.mesh.position.x = -16.5 + bs.dist;
+                });
+            }
+
+            conveyorItems.forEach(item => {
+                if (item.state === 'PROCESSING') return;
+                item.mesh.position.set(item.x, 0.82, 0);
+            });
+
+            for (let i = rejectItems.length - 1; i >= 0; i--) {
+                const r = rejectItems[i];
+                r.progress += realDt * 1.6;
+                if (r.progress >= 1) {
+                    dynamicPartsGroup.remove(r.mesh);
+                    rejectItems.splice(i, 1);
+                } else {
+                    r.mesh.position.lerpVectors(r.start, r.end, r.progress);
+                    r.mesh.position.y += Math.sin(r.progress * Math.PI) * 0.35;
+                    r.mesh.rotation.x += realDt * 5;
+                }
+            }
+
+            stationsRuntime.forEach((st, sIdx) => {
+                st.machines.forEach((m, mIdx) => {
+                    let hex = 0xfacc15; // เหลือง = รอ/Setup
+                    if (m.state === 'RUNNING') hex = 0x10b981; // เขียว = ทำงาน
+                    if (m.state === 'DOWN') hex = 0xef4444; // แดง = เสีย
+
+                    if (m.beaconMesh) {
+                        m.beaconMesh.material.color.setHex(hex);
+                        m.beaconMesh.material.emissive.setHex(hex);
+                    }
+                    if (m.baseStrip) m.baseStrip.material.color.setHex(hex);
+
+                    const isWorking = simState.running && m.state === 'RUNNING';
+                    const t = nowMs * 0.008 + mIdx;
+
+                    if (m.movingTool) {
+                        if (sIdx === 0) {
+                            m.movingTool.position.y = isWorking ? (1.42 + Math.sin(t) * 0.22) : 1.72;
+                            if (m.sparkMesh) m.sparkMesh.visible = isWorking;
+                        } else if (sIdx === 1) {
+                            m.movingTool.position.y = isWorking ? (1.52 + Math.sin(t * 1.5) * 0.1) : 1.55;
+                            if (m.sparkMesh) m.sparkMesh.visible = isWorking;
+                        } else if (sIdx === 2) {
+                            if (isWorking) m.movingTool.rotation.y += realDt * 6;
+                            if (m.sparkMesh) m.sparkMesh.visible = isWorking;
+                        } else if (sIdx === 3) {
+                            m.movingTool.position.x = isWorking ? (Math.sin(t * 1.5) * 0.35) : 0;
+                            if (m.sparkMesh) {
+                                m.sparkMesh.visible = isWorking;
+                                m.sparkMesh.position.x = m.movingTool.position.x;
+                            }
+                        } else if (sIdx === 4) {
+                            m.movingTool.rotation.y = isWorking ? (Math.sin(t) * 0.65) : 0;
+                        }
+                    }
+                });
+            });
+
+            if (bottleneckRingMesh) {
+                bottleneckRingMesh.material.opacity = 0.5 + 0.35 * Math.sin(nowMs * 0.006);
+            }
+
+            rawPalletMeshes.forEach((mesh, idx) => { mesh.visible = idx < simState.rawStockCount; });
+            fgPalletMeshes.forEach((mesh, idx) => { mesh.visible = idx < simState.palletCount; });
+
+            if (agvInbound && agvOutbound) {
+                const targetInX = (simState.rawStockCount <= 6) ? -18.7 : -20.5;
+                agvInbound.position.x += (targetInX - agvInbound.position.x) * 0.08;
+
+                const targetOutX = (simState.palletCount >= 6) ? 18.7 : 20.5;
+                agvOutbound.position.x += (targetOutX - agvOutbound.position.x) * 0.08;
+            }
+
+            updateStationLabelsPosition();
+        }
+
+        /**
+         * ============================================================================
+         * ส่วนที่ 5: อัปเดต KPI Strip, ลิ้นชักล่าง และกราฟ Chart.js
+         * ============================================================================
+         */
+        function updateKPIs() {
+            const totalMinutes = Math.floor(simState.simTimeSec / 60);
+            const hrs = Math.floor(totalMinutes / 60);
+            const mins = totalMinutes % 60;
+            const currentShift = Math.min(simState.shiftsPerDay, Math.floor(hrs / 8) + 1);
+            const timeStr = `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}`;
+            document.getElementById('sim-clock').innerText = `วันที่ ${simState.day} | กะ ${currentShift}/${simState.shiftsPerDay} | ${timeStr}`;
+
+            const metrics = computeCurrentMetrics();
+            const { taktTimeSec, bottleneckStation, maxEffectiveCT, lbePct, utilList, availability, performance, quality, oee } = metrics;
+
+            document.getElementById('header-takt').innerText = `${taktTimeSec.toFixed(1)} วิ/ขวด`;
+
+            // อัปเดตวงแหวนคอขวดในฉาก 3D เส้นตรง
+            if (bottleneckRingMesh) {
+                const mCount = bottleneckStation.machines.length;
+                bottleneckRingMesh.scale.set(0.65 + mCount * 0.42, 0.85, 1);
+                bottleneckRingMesh.position.set(bottleneckStation.posX, 0.035, -1.95);
+            }
+
+            const bnTitle = document.getElementById('bn-badge-title');
+            const isMeetingTakt = maxEffectiveCT <= taktTimeSec;
+            bnTitle.innerText = isMeetingTakt ? '✅ สมดุลทันเป้าหมาย' : '🔥 ตำแหน่งคอขวด';
+            bnTitle.className = isMeetingTakt
+                ? 'text-[10px] font-bold uppercase text-emerald-500'
+                : 'text-[10px] font-bold uppercase text-rose-500';
+
+            document.getElementById('kpi-bottleneck').innerText = `${bottleneckStation.code}: ${bottleneckStation.shortName}`;
+            document.getElementById('kpi-bottleneck-sub').innerText = `Eff.CT: ${maxEffectiveCT.toFixed(1)}s | LBE: ${lbePct.toFixed(1)}%`;
+
+            document.getElementById('kpi-output').innerText = simState.goodOutput.toLocaleString();
+            document.getElementById('kpi-target-display').innerText = `/ ${simState.dailyDemand.toLocaleString()} ขวด`;
+            document.getElementById('kpi-scrap').innerText = `ขวดเสีย (Cullet): ${simState.totalScrap.toLocaleString()} ขวด`;
+
+            const elapsedHours = Math.max(simState.simTimeSec / 3600, 0.001);
+            const throughput = simState.simTimeSec > 0 ? (simState.goodOutput / elapsedHours) : 0;
+            const reqRate = simState.dailyDemand / (simState.shiftsPerDay * 8);
+
+            document.getElementById('kpi-throughput').innerText = throughput.toFixed(1);
+            document.getElementById('kpi-req-rate').innerText = `เป้าขั้นต่ำ: ${reqRate.toFixed(1)} ขวด/ชม.`;
+            document.getElementById('kpi-wip').innerText = conveyorItems.length;
+
+            document.getElementById('kpi-oee').innerText = `${oee.toFixed(1)}%`;
+            document.getElementById('kpi-oee-sub').innerText = `A:${(availability*100).toFixed(0)}% P:${(performance*100).toFixed(0)}% Q:${(quality*100).toFixed(0)}%`;
+
+            // อัปเดตแถบ Utilization 5 สถานีในลิ้นชักล่าง
+            let utilHtml = '';
+            stationsRuntime.forEach((st, idx) => {
+                const utilPct = utilList[idx];
+                const isBN = st.id === bottleneckStation.id;
+                const barColor = isBN ? 'bg-rose-500' : (utilPct > 70 ? 'bg-teal-600' : 'bg-emerald-500');
+                utilHtml += `
+                    <div>
+                        <div class="flex justify-between text-[10px] mb-0.5">
+                            <span class="font-semibold ${isBN ? 'text-rose-500' : 'mes-text-main'}">${st.shortName} ${isBN ? '(คอขวด)' : ''}</span>
+                            <span class="font-bold font-mono-num mes-text-main">${utilPct.toFixed(1)}%</span>
+                        </div>
+                        <div class="w-full h-1.5 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
+                            <div class="h-full ${barColor} transition-all duration-300" style="width: ${utilPct}%"></div>
+                        </div>
+                    </div>
+                `;
+            });
+            document.getElementById('utilization-bars').innerHTML = utilHtml;
+
+            drawMiniOutputChart();
+        }
+
+        function drawMiniOutputChart() {
+            const canvas = document.getElementById('mini-output-chart');
+            if (!canvas) return;
+            const ctx = canvas.getContext('2d');
+            const rect = canvas.getBoundingClientRect();
+            if (rect.width === 0 || rect.height === 0) return;
+
+            canvas.width = rect.width * window.devicePixelRatio;
+            canvas.height = rect.height * window.devicePixelRatio;
+            ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
+
+            const w = rect.width;
+            const h = rect.height;
+            const padL = 30, padR = 10, padT = 8, padB = 16;
+            const plotW = w - padL - padR;
+            const plotH = h - padT - padB;
+
+            ctx.clearRect(0, 0, w, h);
+
+            ctx.strokeStyle = isDarkMode ? '#475569' : '#cbd5e1';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(padL, padT);
+            ctx.lineTo(padL, h - padB);
+            ctx.lineTo(w - padR, h - padB);
+            ctx.stroke();
+
+            const maxHr = simState.shiftsPerDay * 8;
+            const maxY = Math.max(simState.dailyDemand * 1.15, simState.goodOutput * 1.15, 50);
+
+            ctx.fillStyle = isDarkMode ? '#94a3b8' : '#64748b';
+            ctx.font = '9px Inter, sans-serif';
+            ctx.fillText(Math.round(maxY), 2, padT + 6);
+            ctx.fillText('0', 14, h - padB);
+            ctx.fillText(`${maxHr}ชม.`, w - 26, h - 4);
+
+            // เส้นเป้าหมาย (สีแดงประ)
+            ctx.strokeStyle = '#f43f5e';
+            ctx.lineWidth = 1.5;
+            ctx.setLineDash([4, 3]);
+            ctx.beginPath();
+            ctx.moveTo(padL, h - padB);
+            const targetEndY = (h - padB) - (simState.dailyDemand / maxY) * plotH;
+            ctx.lineTo(w - padR, targetEndY);
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            // เส้นผลผลิตจริง (สีเขียว Teal)
+            if (simState.chartHistory.length > 0) {
+                ctx.strokeStyle = isDarkMode ? '#2dd4bf' : '#0d9488';
+                ctx.lineWidth = 2.2;
+                ctx.beginPath();
+                simState.chartHistory.forEach((pt, idx) => {
+                    const x = padL + Math.min(1, pt.timeHr / maxHr) * plotW;
+                    const y = (h - padB) - Math.min(1, pt.actual / maxY) * plotH;
+                    if (idx === 0) ctx.moveTo(x, y);
+                    else ctx.lineTo(x, y);
+                });
+                const curHr = simState.simTimeSec / 3600;
+                const curX = padL + Math.min(1, curHr / maxHr) * plotW;
+                const curY = (h - padB) - Math.min(1, simState.goodOutput / maxY) * plotH;
+                ctx.lineTo(curX, curY);
+                ctx.stroke();
+            }
+        }
+
+        /**
+         * ============================================================================
+         * ส่วนที่ 5.5: ศูนย์กราฟวิเคราะห์ Chart.js แบบ Interactive (4 กราฟ + PNG)
+         * ============================================================================
+         */
+        let isChartModalOpen = false;
+        let modalCharts = { output: null, balance: null, util: null, wip: null };
+
+        const themeBgPlugin = {
+            id: 'customCanvasBackgroundColor',
+            beforeDraw: (chart) => {
+                const { ctx } = chart;
+                ctx.save();
+                ctx.globalCompositeOperation = 'destination-over';
+                ctx.fillStyle = isDarkMode ? '#0f172a' : '#ffffff';
+                ctx.fillRect(0, 0, chart.width, chart.height);
+                ctx.restore();
+            }
+        };
+
+        function initModalChartsIfNeeded() {
+            if (typeof Chart === 'undefined') {
+                showToast('⚠️ ไม่สามารถโหลดไลบรารีกราฟได้ กรุณาตรวจสอบอินเทอร์เน็ต');
+                return false;
+            }
+            if (modalCharts.output) return true;
+
+            Chart.defaults.font.family = "'Sarabun', 'Inter', sans-serif";
+            Chart.defaults.font.size = 11;
+
+            modalCharts.output = new Chart(document.getElementById('modal-chart-output'), {
+                type: 'line',
+                plugins: [themeBgPlugin],
+                data: {
+                    labels: [],
+                    datasets: [
+                        {
+                            label: 'ผลผลิตขวดดีสะสม (ขวด)',
+                            data: [], borderColor: '#0d9488', backgroundColor: 'rgba(13, 148, 136, 0.16)',
+                            fill: true, tension: 0.25, borderWidth: 2.5, pointRadius: 2.5
+                        },
+                        {
+                            label: 'เส้นเป้าหมาย (Target)',
+                            data: [], borderColor: '#f43f5e', borderDash: [6, 4],
+                            borderWidth: 2, pointRadius: 0, fill: false
+                        },
+                        {
+                            label: 'ขวดเสียสะสม (Cullet)',
+                            data: [], borderColor: '#f59e0b', borderWidth: 1.8, pointRadius: 2, fill: false
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true, maintainAspectRatio: false,
+                    interaction: { mode: 'index', intersect: false },
+                    plugins: { legend: { position: 'top', labels: { boxWidth: 12, usePointStyle: true } } },
+                    scales: {
+                        x: { title: { display: true, text: 'เวลาจำลอง (ชม.:นาที)' } },
+                        y: { beginAtZero: true, title: { display: true, text: 'จำนวนขวดแก้ว (ขวด)' } }
+                    }
+                }
+            });
+
+            modalCharts.balance = new Chart(document.getElementById('modal-chart-balance'), {
+                type: 'bar',
+                plugins: [themeBgPlugin],
+                data: {
+                    labels: stationsRuntime.map(s => `${s.code} (${s.machines.length}เครื่อง)`),
+                    datasets: [
+                        {
+                            type: 'bar', label: 'Effective Cycle Time (วิ/ขวด)',
+                            data: [], backgroundColor: [], borderRadius: 6, barPercentage: 0.6
+                        },
+                        {
+                            type: 'line', label: 'Takt Time เป้าหมาย (วิ/ขวด)',
+                            data: [], borderColor: '#ef4444', borderDash: [6, 4],
+                            borderWidth: 2.5, pointRadius: 0, fill: false
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true, maintainAspectRatio: false,
+                    interaction: { mode: 'index', intersect: false },
+                    plugins: { legend: { position: 'top', labels: { boxWidth: 12 } } },
+                    scales: { y: { beginAtZero: true, title: { display: true, text: 'เวลาต่อขวด (วินาที)' } } }
+                }
+            });
+
+            modalCharts.util = new Chart(document.getElementById('modal-chart-util'), {
+                type: 'bar',
+                plugins: [themeBgPlugin],
+                data: {
+                    labels: stationsRuntime.map(s => s.shortName),
+                    datasets: [{
+                        label: 'อัตราการใช้งานเครื่องจักร (%)',
+                        data: [], backgroundColor: [], borderRadius: 6, barPercentage: 0.58
+                    }]
+                },
+                options: {
+                    responsive: true, maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: { y: { beginAtZero: true, max: 100, title: { display: true, text: 'Utilization (%)' } } }
+                }
+            });
+
+            modalCharts.wip = new Chart(document.getElementById('modal-chart-wip'), {
+                type: 'line',
+                plugins: [themeBgPlugin],
+                data: {
+                    labels: [],
+                    datasets: [
+                        {
+                            label: 'งานระหว่างทำ Total WIP (ขวด)',
+                            data: [], borderColor: '#d97706', backgroundColor: 'rgba(245, 158, 11, 0.16)',
+                            fill: true, tension: 0.3, borderWidth: 2.2, pointRadius: 2, yAxisID: 'yWIP'
+                        },
+                        {
+                            label: 'ค่าประสิทธิผลรวม OEE (%)',
+                            data: [], borderColor: '#6366f1', borderWidth: 2.2,
+                            tension: 0.25, pointRadius: 2, fill: false, yAxisID: 'yOEE'
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true, maintainAspectRatio: false,
+                    interaction: { mode: 'index', intersect: false },
+                    plugins: { legend: { position: 'top', labels: { boxWidth: 12, usePointStyle: true } } },
+                    scales: {
+                        x: { title: { display: true, text: 'เวลาจำลอง (ชม.:นาที)' } },
+                        yWIP: { type: 'linear', position: 'left', beginAtZero: true, title: { display: true, text: 'WIP (ขวด)' } },
+                        yOEE: { type: 'linear', position: 'right', beginAtZero: true, max: 100, grid: { drawOnChartArea: false }, title: { display: true, text: 'OEE (%)' } }
+                    }
+                }
+            });
+
+            applyThemeToModalCharts();
+            return true;
+        }
+
+        function formatHrToLabel(hrFloat) {
+            const totalMin = Math.round(hrFloat * 60);
+            const h = Math.floor(totalMin / 60);
+            const m = totalMin % 60;
+            return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+        }
+
+        function updateModalCharts() {
+            if (!isChartModalOpen || !initModalChartsIfNeeded()) return;
+
+            const metrics = computeCurrentMetrics();
+            const maxHr = simState.shiftsPerDay * 8;
+            const curHr = simState.simTimeSec / 3600;
+
+            document.getElementById('cm-time').innerText = formatHrToLabel(curHr);
+            document.getElementById('cm-oee').innerText = `${metrics.oee.toFixed(1)}%`;
+            document.getElementById('cm-lbe').innerText = `${metrics.lbePct.toFixed(1)}%`;
+
+            const pts = [...simState.chartHistory];
+            const lastPt = pts[pts.length - 1];
+            if (!lastPt || Math.abs(curHr - lastPt.timeHr) > 0.01) {
+                pts.push({
+                    timeHr: curHr, actual: simState.goodOutput, scrap: simState.totalScrap,
+                    wip: conveyorItems.length, oee: Number(metrics.oee.toFixed(1))
+                });
+            }
+
+            const labels = pts.map(p => formatHrToLabel(p.timeHr));
+            modalCharts.output.data.labels = labels;
+            modalCharts.output.data.datasets[0].data = pts.map(p => p.actual);
+            modalCharts.output.data.datasets[1].data = pts.map(p => Math.round((p.timeHr / maxHr) * simState.dailyDemand));
+            modalCharts.output.data.datasets[2].data = pts.map(p => p.scrap);
+            modalCharts.output.update('none');
+
+            modalCharts.balance.data.labels = stationsRuntime.map(s => `${s.code} (${s.machines.length}เครื่อง)`);
+            modalCharts.balance.data.datasets[0].data = metrics.effCTList.map(v => Number(v.toFixed(1)));
+            modalCharts.balance.data.datasets[0].backgroundColor = stationsRuntime.map((st, idx) => {
+                const eff = metrics.effCTList[idx];
+                if (eff > metrics.taktTimeSec) return '#ef4444';
+                if (st.id === metrics.bottleneckStation.id) return '#f59e0b';
+                return '#0d9488';
+            });
+            modalCharts.balance.data.datasets[1].data = stationsRuntime.map(() => Number(metrics.taktTimeSec.toFixed(1)));
+            modalCharts.balance.update('none');
+
+            modalCharts.util.data.labels = stationsRuntime.map(s => s.shortName);
+            modalCharts.util.data.datasets[0].data = metrics.utilList.map(v => Number(v.toFixed(1)));
+            modalCharts.util.data.datasets[0].backgroundColor = stationsRuntime.map((st, idx) => {
+                if (st.id === metrics.bottleneckStation.id) return '#f43f5e';
+                return metrics.utilList[idx] > 70 ? '#0d9488' : '#10b981';
+            });
+            modalCharts.util.update('none');
+
+            modalCharts.wip.data.labels = labels;
+            modalCharts.wip.data.datasets[0].data = pts.map(p => p.wip);
+            modalCharts.wip.data.datasets[1].data = pts.map(p => p.oee);
+            modalCharts.wip.update('none');
+        }
+
+        function openChartModal(tab = 'all') {
+            const modal = document.getElementById('chart-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            isChartModalOpen = true;
+            switchChartTab(tab);
+        }
+
+        function closeChartModal() {
+            const modal = document.getElementById('chart-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+            isChartModalOpen = false;
+        }
+
+        function switchChartTab(tab) {
+            ['all', 'output', 'balance', 'util', 'wip'].forEach(k => {
+                const btn = document.getElementById(`ctab-${k}`);
+                if (!btn) return;
+                btn.className = (k === tab)
+                    ? 'ctab-btn px-3 py-1 rounded-lg font-bold bg-teal-600 text-white cursor-pointer'
+                    : 'ctab-btn px-3 py-1 rounded-lg font-semibold mes-btn-sec border cursor-pointer';
+            });
+
+            const grid = document.getElementById('charts-grid');
+            const chartKeys = ['output', 'balance', 'util', 'wip'];
+
+            if (tab === 'all') {
+                grid.className = 'grid grid-cols-1 lg:grid-cols-2 gap-4';
+                chartKeys.forEach(k => {
+                    const card = document.getElementById(`card-chart-${k}`);
+                    card.classList.remove('hidden');
+                    card.querySelector('.chart-wrap').className = 'chart-wrap relative w-full h-56';
+                });
+            } else {
+                grid.className = 'grid grid-cols-1 gap-4';
+                chartKeys.forEach(k => {
+                    const card = document.getElementById(`card-chart-${k}`);
+                    if (k === tab) {
+                        card.classList.remove('hidden');
+                        card.querySelector('.chart-wrap').className = 'chart-wrap relative w-full h-[54vh] min-h-[340px]';
+                    } else {
+                        card.classList.add('hidden');
+                    }
+                });
+            }
+
+            updateModalCharts();
+            setTimeout(() => { Object.values(modalCharts).forEach(ch => { if (ch) ch.resize(); }); }, 30);
+        }
+
+        function downloadChartPNG(chartKey, filePrefix) {
+            const chart = modalCharts[chartKey];
+            if (!chart) return;
+            const url = chart.toBase64Image('image/png', 1.0);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `${filePrefix}_glass_bottle.png`;
+            a.click();
+            showToast(`💾 บันทึกรูปภาพกราฟ ${filePrefix}_glass_bottle.png เรียบร้อย!`);
+        }
+
+        /**
+         * ============================================================================
+         * ส่วนที่ 6: การควบคุม UI, ป้ายชื่อ 3D และหน้าต่างรายงานสรุปผล
+         * ============================================================================
+         */
+        function updateUIControls() {
+            const container = document.getElementById('station-controls-list');
+            container.innerHTML = '';
+
+            let maxEffCT = 0;
+            stationsRuntime.forEach(s => {
+                const e = s.cycleTime / s.machines.length;
+                if (e > maxEffCT) maxEffCT = e;
+            });
+
+            stationsRuntime.forEach((st, idx) => {
+                const effCT = st.cycleTime / st.machines.length;
+                const isBN = Math.abs(effCT - maxEffCT) < 0.01;
+                const div = document.createElement('div');
+                div.className = isBN
+                    ? 'p-2 rounded-xl border flex items-center justify-between bg-rose-500/10 border-rose-500/40'
+                    : 'p-2 rounded-xl border flex items-center justify-between mes-subsurface';
+                div.innerHTML = `
+                    <div>
+                        <div class="font-bold mes-text-main flex items-center gap-1">
+                            <span>${st.shortName}</span>
+                            ${isBN ? '<span class="text-[9px] bg-rose-600 text-white px-1.5 py-0.2 rounded-full">คอขวด</span>' : ''}
+                        </div>
+                        <div class="text-[10px] mes-text-muted">CT: ${st.cycleTime}s | Eff.CT: <strong class="font-mono-num ${isBN ? 'text-rose-500' : 'text-teal-600 dark:text-teal-400'}">${effCT.toFixed(1)}s</strong></div>
+                    </div>
+                    <div class="flex items-center gap-1.5">
+                        <button onclick="changeMachineCount(${idx}, -1)" class="w-6 h-6 rounded-lg mes-btn-sec border font-bold cursor-pointer">-</button>
+                        <span class="w-4 text-center font-bold font-mono-num mes-text-main">${st.machines.length}</span>
+                        <button onclick="changeMachineCount(${idx}, 1)" class="w-6 h-6 rounded-lg bg-teal-600 hover:bg-teal-700 font-bold text-white cursor-pointer">+</button>
+                    </div>
+                `;
+                container.appendChild(div);
+            });
+        }
+
+        function changeMachineCount(stationIdx, delta) {
+            const st = stationsRuntime[stationIdx];
+            const newCount = st.machines.length + delta;
+            if (newCount < 1 || newCount > 4) return;
+
+            if (delta > 0) {
+                st.machines.push({
+                    id: st.machines.length, state: 'IDLE', progressSec: 0, downTimerSec: 0,
+                    setupTimerSec: 0, partsInLotCount: 0, busyTimeSec: 0, downTimeSec: 0, currentItem: null
+                });
+                addLog(`เพิ่มเครื่องจักร ${st.code} เป็น ${newCount} เครื่อง`, 'text-teal-400');
+            } else {
+                const removed = st.machines.pop();
+                if (removed && removed.currentItem) {
+                    removed.currentItem.x = st.posX - 0.5;
+                    removed.currentItem.state = 'QUEUED';
+                    removed.currentItem.mesh.visible = true;
+                }
+                addLog(`ลดเครื่องจักร ${st.code} เหลือ ${newCount} เครื่อง`, 'text-amber-400');
+            }
+
+            rebuild3DMachines();
+            createStationLabels();
+            updateUIControls();
+            updateKPIs();
+            if (isChartModalOpen) updateModalCharts();
+        }
+
+        function createStationLabels() {
+            const container = document.getElementById('labels-container');
+            container.innerHTML = '';
+
+            stationsRuntime.forEach((st, idx) => {
+                const el = document.createElement('div');
+                el.id = `label-st-${idx}`;
+                el.className = 'station-label px-2 py-0.5 rounded-lg text-[10px] font-bold whitespace-nowrap';
+                el.innerHTML = `<span class="text-teal-300">${st.code}</span> ${st.shortName} <span class="bg-teal-600 text-white px-1.5 rounded text-[9px] ml-0.5">${st.machines.length} เครื่อง</span>`;
+                container.appendChild(el);
+            });
+
+            const zones = [
+                { id: 'label-raw', text: '🚜 รับทรายแก้ว & AGV ขาเข้า' },
+                { id: 'label-fg', text: '📦 พาเลทขวดแก้ว & AGV ขาออก' },
+                { id: 'label-scrap', text: '🗑️ ถังทิ้งเศษแก้วแตก (Cullet)' }
+            ];
+            zones.forEach(z => {
+                const el = document.createElement('div');
+                el.id = z.id;
+                el.className = 'zone-label px-2 py-0.5 rounded-md text-[10px] font-bold shadow whitespace-nowrap';
+                el.innerText = z.text;
+                container.appendChild(el);
+            });
+        }
+
+        function updateStationLabelsPosition() {
+            if (!camera) return;
+            stationsRuntime.forEach((st, idx) => {
+                const el = document.getElementById(`label-st-${idx}`);
+                if (el) projectToScreen(new THREE.Vector3(st.posX, 3.25, -1.95), el);
+            });
+
+            const rawEl = document.getElementById('label-raw');
+            if (rawEl) projectToScreen(new THREE.Vector3(-18.0, 1.35, 0), rawEl);
+
+            const fgEl = document.getElementById('label-fg');
+            if (fgEl) projectToScreen(new THREE.Vector3(18.0, 1.35, 0), fgEl);
+
+            const scrapEl = document.getElementById('label-scrap');
+            if (scrapEl) projectToScreen(new THREE.Vector3(6.0, 1.15, 1.6), scrapEl);
+        }
+
+        function projectToScreen(vec3, domEl) {
+            const container = document.getElementById('canvas-container');
+            const rect = container.getBoundingClientRect();
+            vec3.project(camera);
+            if (vec3.z > 1) {
+                domEl.style.opacity = '0';
+                return;
+            }
+            const x = rect.left + (vec3.x * 0.5 + 0.5) * rect.width;
+            const y = rect.top + (-(vec3.y * 0.5) + 0.5) * rect.height;
+            domEl.style.opacity = '1';
+            domEl.style.left = `${x}px`;
+            domEl.style.top = `${y}px`;
+        }
+
+        function updateParam(key, val) {
+            const num = parseFloat(val);
+            if (key === 'demand') {
+                simState.dailyDemand = num;
+                document.getElementById('val-demand').innerText = `${num.toLocaleString()} ขวด/วัน`;
+            } else if (key === 'lotSize') {
+                simState.lotSize = num;
+                document.getElementById('val-lot').innerText = `${num} ขวด/Lot`;
+            } else if (key === 'bufferCap') {
+                simState.bufferCapacity = num;
+                document.getElementById('val-buffer').innerText = `${num} ขวด`;
+            } else if (key === 'failureMult') {
+                simState.failureMultiplier = num;
+                const label = num === 0 ? '0.0x (ไม่เสีย)' : (num === 1 ? '1.0x (ปกติ)' : `${num.toFixed(1)}x`);
+                document.getElementById('val-failure').innerText = label;
+            }
+            updateKPIs();
+            if (isChartModalOpen) updateModalCharts();
+        }
+
+        function setShifts(n) {
+            simState.shiftsPerDay = n;
+            document.getElementById('val-shifts').innerText = `${n} กะ (${n * 8} ชม.)`;
+            [1, 2, 3].forEach(i => {
+                const btn = document.getElementById(`shift-btn-${i}`);
+                btn.className = (i === n)
+                    ? 'shift-btn py-1 rounded-lg bg-teal-600 text-white font-bold cursor-pointer'
+                    : 'shift-btn py-1 rounded-lg mes-btn-sec border font-semibold cursor-pointer';
+            });
+            updateKPIs();
+            if (isChartModalOpen) updateModalCharts();
+        }
+
+        function startSim() {
+            simState.running = true;
+            const badge = document.getElementById('sim-status-badge');
+            badge.innerText = 'กำลังเดินเครื่อง';
+            badge.className = 'inline-flex items-center px-2 py-0.2 rounded text-[11px] font-bold bg-emerald-500/20 text-emerald-600 dark:text-emerald-300';
+            addLog('เริ่มเดินเครื่องสายการผลิตขวดแก้ว', 'text-emerald-400');
+        }
+
+        function pauseSim() {
+            simState.running = false;
+            const badge = document.getElementById('sim-status-badge');
+            badge.innerText = 'หยุดชั่วคราว';
+            badge.className = 'inline-flex items-center px-2 py-0.2 rounded text-[11px] font-bold bg-amber-500/20 text-amber-700 dark:text-amber-300';
+        }
+
+        function resetSim() {
+            pauseSim();
+            initSimulationData();
+            addLog('รีเซ็ตระบบกลับสู่ค่าเริ่มต้น', 'text-slate-300');
+        }
+
+        function setSpeed(spd) {
+            simState.speed = spd;
+            [1, 2, 5, 10].forEach(s => {
+                const btn = document.getElementById(`spd-${s}`);
+                btn.className = (s === spd)
+                    ? 'spd-btn px-2 py-1 rounded text-xs font-bold bg-teal-600 text-white cursor-pointer'
+                    : 'spd-btn px-2 py-1 rounded text-xs font-semibold mes-text-sub cursor-pointer';
+            });
+        }
+
+        function triggerRandomBreakdown() {
+            const sIdx = Math.floor(Math.random() * stationsRuntime.length);
+            const st = stationsRuntime[sIdx];
+            const mIdx = Math.floor(Math.random() * st.machines.length);
+            const m = st.machines[mIdx];
+
+            m.state = 'DOWN';
+            m.downTimerSec = 300;
+            addLog(`🚨 จำลองเหตุการณ์: เครื่อง ${st.code} #${m.id + 1} ขัดข้องกะทันหัน (5 นาที)!`, 'text-rose-400');
+            showToast(`⚡ เครื่อง ${st.code} #${m.id + 1} ขัดข้องกะทันหัน!`);
+        }
+
+        function triggerMaterialShortage() {
+            simState.materialShortageTimer = 600;
+            addLog(`📦 จำลองเหตุการณ์: วัตถุดิบทรายแก้วขาดช่วง 10 นาที!`, 'text-amber-400');
+            showToast('📦 วัตถุดิบทรายแก้วขาดช่วง 10 นาที!');
+        }
+
+        function repairAllMachines() {
+            stationsRuntime.forEach(st => {
+                st.machines.forEach(m => {
+                    if (m.state === 'DOWN') {
+                        m.state = 'IDLE';
+                        m.downTimerSec = 0;
+                    }
+                });
+            });
+            simState.materialShortageTimer = 0;
+            addLog(`🔧 ทีมซ่อมบำรุงซ่อมเครื่องจักรทั้งหมดเรียบร้อยแล้ว`, 'text-emerald-400');
+            showToast('🔧 ซ่อมบำรุงเครื่องจักรทั้งหมดเรียบร้อย');
+        }
+
+        function toggleLeftSidebar() {
+            const sidebar = document.getElementById('left-sidebar');
+            const openBtn = document.getElementById('btn-open-left');
+            sidebar.classList.toggle('hidden');
+            openBtn.classList.toggle('hidden');
+            setTimeout(onWindowResize, 50);
+        }
+
+        let isDrawerOpen = true;
+        function toggleBottomDrawer() {
+            isDrawerOpen = !isDrawerOpen;
+            const content = document.getElementById('drawer-content');
+            const btn = document.getElementById('btn-toggle-drawer');
+            content.style.display = isDrawerOpen ? 'grid' : 'none';
+            btn.innerText = isDrawerOpen ? '▼ พับลิ้นชักข้อมูล' : '▲ เปิดลิ้นชักข้อมูล';
+            btn.className = isDrawerOpen
+                ? 'px-2.5 py-0.5 rounded mes-btn-sec border font-bold cursor-pointer'
+                : 'px-2.5 py-0.5 rounded bg-teal-600 text-white border border-teal-500 font-bold cursor-pointer';
+            onWindowResize();
+            setTimeout(() => {
+                onWindowResize();
+                if (isDrawerOpen) drawMiniOutputChart();
+            }, 30);
+        }
+
+        function showToast(msg) {
+            const box = document.getElementById('toast-box');
+            document.getElementById('toast-msg').innerText = msg;
+            box.style.opacity = '1';
+            setTimeout(() => { box.style.opacity = '0'; }, 2800);
+        }
+
+        function addLog(msg, colorClass = 'text-slate-300') {
+            const logBox = document.getElementById('event-log');
+            const totalMin = Math.floor(simState.simTimeSec / 60);
+            const h = String(Math.floor(totalMin / 60)).padStart(2, '0');
+            const m = String(totalMin % 60).padStart(2, '0');
+            const entry = document.createElement('div');
+            entry.className = colorClass;
+            entry.innerText = `[${h}:${m}] ${msg}`;
+            logBox.prepend(entry);
+        }
+
+        // มุมมองกล้อง 5 มุมมองเฉพาะผังโรงงานเส้นตรง
+        function setCameraView(mode) {
+            if (mode === 'overview') {
+                camera.position.set(0, 19, 26);
+                controls.target.set(0, 1.2, 0);
+            } else if (mode === 'top') {
+                camera.position.set(0, 34, 0.1);
+                controls.target.set(0, 0, 0);
+            } else if (mode === 'furnace') {
+                camera.position.set(-14, 7.5, 9.5);
+                controls.target.set(-11, 1.2, -1);
+            } else if (mode === 'qc') {
+                camera.position.set(2, 7.5, 10.5);
+                controls.target.set(1, 1.2, 0);
+            } else if (mode === 'agv') {
+                camera.position.set(16, 8.5, 11);
+                controls.target.set(14.5, 1.0, 0);
+            }
+            controls.update();
+        }
+
+        function openSummaryModal() {
+            const modal = document.getElementById('summary-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+
+            const banner = document.getElementById('summary-result-banner');
+            const achieved = simState.goodOutput >= simState.dailyDemand;
+            const bnName = document.getElementById('kpi-bottleneck').innerText;
+
+            if (achieved) {
+                banner.className = 'p-3.5 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-700 dark:text-emerald-300';
+                banner.innerHTML = `
+                    <div class="font-bold text-sm">✅ ยินดีด้วย! สายการผลิตขวดแก้วทำได้ตามเป้าหมาย (${simState.goodOutput.toLocaleString()} / ${simState.dailyDemand.toLocaleString()} ขวด)</div>
+                    <p class="text-xs mt-1">การจัดสมดุลสายการผลิต (Line Balancing) และจำนวนเครื่องจักรสามารถตอบสนองความต้องการลูกค้าได้สำเร็จ</p>
+                `;
+            } else {
+                const gap = simState.dailyDemand - simState.goodOutput;
+                banner.className = 'p-3.5 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-700 dark:text-rose-300';
+                banner.innerHTML = `
+                    <div class="font-bold text-sm">⚠️ ผลผลิตยังไม่ถึงเป้าหมาย (ขาดอีก ${gap.toLocaleString()} ขวด จากเป้า ${simState.dailyDemand.toLocaleString()} ขวด)</div>
+                    <p class="text-xs mt-1">พบคอขวดที่ <strong>${bnName}</strong> ลองเพิ่มจำนวนเครื่องจักรในสถานีคอขวดหรือปรับพารามิเตอร์แล้วทดสอบใหม่</p>
+                `;
+            }
+
+            document.getElementById('sum-good').innerText = `${simState.goodOutput.toLocaleString()} ขวด`;
+            document.getElementById('sum-oee').innerText = document.getElementById('kpi-oee').innerText;
+            document.getElementById('sum-scrap').innerText = `${simState.totalScrap.toLocaleString()} ขวด`;
+            document.getElementById('sum-bn').innerText = bnName;
+
+            const machineSummary = stationsRuntime.map(s => `${s.code}(${s.machines.length}เครื่อง)`).join(', ');
+            const report = [
+                `=== รายงานสรุปผลการจำลอง 3D Digital Twin: สายการผลิตขวดแก้ว (Glass Bottle) ===`,
+                `เวลาจำลอง: ${document.getElementById('sim-clock').innerText}`,
+                `การจัดสรรเครื่องจักร: ${machineSummary}`,
+                `เป้าหมายต่อวัน: ${simState.dailyDemand} ขวด | ขนาด Lot: ${simState.lotSize} ขวด | Buffer: ${simState.bufferCapacity} ขวด`,
+                `ผลผลิตขวดดีสะสม: ${simState.goodOutput} ขวด | ขวดเสีย (Cullet): ${simState.totalScrap} ขวด`,
+                `Throughput: ${document.getElementById('kpi-throughput').innerText} ขวด/ชม. | ค่า OEE รวม: ${document.getElementById('kpi-oee').innerText} (${document.getElementById('kpi-oee-sub').innerText})`,
+                `ตำแหน่งคอขวด & สมดุลสายการผลิต: ${bnName} (${document.getElementById('kpi-bottleneck-sub').innerText})`
+            ].join('\n');
+            document.getElementById('report-text').value = report;
+        }
+
+        function copyReportToClipboard() {
+            const textarea = document.getElementById('report-text');
+            textarea.select();
+            document.execCommand('copy');
+            showToast('📋 คัดลอกรายงานสรุปผลเรียบร้อยแล้ว สามารถนำไปวางส่งอาจารย์ได้ทันที!');
+        }
+
+        function closeSummaryModal() {
+            const modal = document.getElementById('summary-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function onWindowResize() {
+            const container = document.getElementById('canvas-container');
+            if (!container || !camera || !renderer) return;
+            camera.aspect = container.clientWidth / container.clientHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(container.clientWidth, container.clientHeight);
+        }
+
+        /**
+         * ============================================================================
+         * ส่วนที่ 7: Main Animation Loop
+         * ============================================================================
+         */
+        let lastFrameTime = performance.now();
+        let kpiUpdateAccumulator = 0;
+        let chartUpdateAccumulator = 0;
+
+        function animate(now) {
+            requestAnimationFrame(animate);
+
+            const realDt = Math.min((now - lastFrameTime) / 1000, 0.1);
+            lastFrameTime = now;
+
+            if (simState.running) {
+                const simDt = realDt * 15 * simState.speed;
+                stepSimulation(simDt);
+            }
+
+            update3DVisuals(realDt, now);
+            controls.update();
+            renderer.render(scene, camera);
+
+            kpiUpdateAccumulator += realDt;
+            if (kpiUpdateAccumulator >= 0.25) {
+                kpiUpdateAccumulator = 0;
+                updateKPIs();
+            }
+
+            if (isChartModalOpen) {
+                chartUpdateAccumulator += realDt;
+                if (chartUpdateAccumulator >= 0.5) {
+                    chartUpdateAccumulator = 0;
+                    updateModalCharts();
+                }
+            }
+        }
+
+        window.onload = function () {
+            initThreeJS();
+            initSimulationData();
+            requestAnimationFrame(animate);
+        };
+    </script>
+</body>
+</html>
